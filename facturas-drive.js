@@ -343,9 +343,12 @@
   let token = null, caduca = 0;
   const CLAVE_PERMISO = "axis-drive-permiso4";
   function hayPermiso() { try { return localStorage.getItem(CLAVE_PERMISO) === "1"; } catch (e) { return false; } }
+  const CLAVE_CUENTA = "axis-google-cuenta"; // la cuenta de Google usada: sin ella Google pregunta «Selecciona una cuenta» en cada recarga
+  const cuentaGuardada = () => { try { return localStorage.getItem(CLAVE_CUENTA) || ""; } catch (e) { return ""; } };
   function pedirToken(interactivo) {
     return new Promise((ok, mal) => {
       if (token && Date.now() < caduca) return ok(token);
+      if (!interactivo && !cuentaGuardada()) return mal(new Error("Pulsa «Sincronizar ahora» para conectar con Google."));
       const g = window.google && window.google.accounts && window.google.accounts.oauth2;
       if (!g) return mal(new Error("Google aún no ha cargado: inténtalo de nuevo en unos segundos."));
       const tc = g.initTokenClient({
@@ -355,11 +358,12 @@
           if (r.error) return mal(new Error(r.error === "access_denied" ? "Google no ha dado el permiso de Drive (cancelado o cuenta sin acceso). Si es la primera vez que lo usa esta persona, hay que añadir su cuenta de Google como usuario de prueba en el proyecto de Google de Axis." : "Google: " + r.error));
           token = r.access_token; caduca = Date.now() + (Number(r.expires_in || 3600) - 60) * 1000;
           try { localStorage.setItem(CLAVE_PERMISO, "1"); } catch (e) { /* sin guardar */ }
+          if (!cuentaGuardada()) fetch("https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)", { headers: { Authorization: "Bearer " + token } }).then((x) => x.json()).then((j) => { const m = j && j.user && j.user.emailAddress; if (m) localStorage.setItem(CLAVE_CUENTA, m); }).catch(() => {});
           ok(token);
         },
         error_callback: (e) => mal(new Error(e && e.type === "popup_failed_to_open" ? "El navegador ha bloqueado la ventana de Google: permite las ventanas emergentes de esta página y pulsa «Sincronizar ahora» otra vez." : e && e.type === "popup_closed" ? "Se cerró la ventana de Google antes de aceptar los permisos. Pulsa «Sincronizar ahora» otra vez y acepta (Drive y Calendar)." : "No se ha podido pedir el permiso de Google" + (e && e.type ? " (" + e.type + ")" : "") + ". Pulsa «Sincronizar ahora» otra vez."))
       });
-      tc.requestAccessToken({ prompt: interactivo && !hayPermiso() ? "select_account" : "" }); // al pulsar a mano, deja elegir la cuenta de Google de cada persona
+      tc.requestAccessToken({ prompt: interactivo && !hayPermiso() ? "select_account" : "", ...(cuentaGuardada() ? { hint: cuentaGuardada() } : {}) }); // al pulsar a mano, deja elegir la cuenta de Google de cada persona
     });
   }
   async function drive(ruta, params, binario) {

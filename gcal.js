@@ -173,6 +173,17 @@
     };
   }
 
+  /* La cuenta de Google que se usó se recuerda: sin ella, Google enseña la ventana de «Selecciona una cuenta» en cada recarga. */
+  var HINT_KEY = "axis-google-cuenta";
+  function cuentaGuardada() { try { return window.localStorage.getItem(HINT_KEY) || ""; } catch (e) { return ""; } }
+  function recordarCuenta(tok) {
+    if (cuentaGuardada()) return;
+    fetch("https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)", { headers: { Authorization: "Bearer " + tok } })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { var m = j && j.user && j.user.emailAddress; if (m) nativeSetItem(HINT_KEY, m); })
+      .catch(function () {});
+  }
+
   function ensureTokenClient() {
     if (tokenClient || !window.google || !window.google.accounts || !window.google.accounts.oauth2) return;
     tokenClient = window.google.accounts.oauth2.initTokenClient({
@@ -189,6 +200,7 @@
         accessToken = resp.access_token;
         tokenExpiresAt = Date.now() + (resp.expires_in || 3500) * 1000;
         try { nativeSetItem(PERM_KEY, "1"); } catch (e) {}
+        recordarCuenta(accessToken);
         setStatus("Conectado · el calendario se actualiza con cada sincronización.", false);
         waiters.splice(0).forEach(function (w) { w(true); });
         runCycle();
@@ -221,7 +233,9 @@
     if (connecting) return;
     connecting = true;
     if (interactive) setStatus("Conectando…", false);
-    tokenClient.requestAccessToken({ prompt: interactive && !hayPermiso() ? "consent" : "" });
+    var pedir = { prompt: interactive && !hayPermiso() ? "consent" : "" };
+    if (cuentaGuardada()) pedir.hint = cuentaGuardada();
+    tokenClient.requestAccessToken(pedir);
     setTimeout(function () {
       if (connecting) {
         connecting = false;
@@ -613,7 +627,7 @@
   try { if (window.localStorage.getItem(CUENTA_KEY) !== CUENTA) { writeMap({}); nativeSetItem(CUENTA_KEY, CUENTA); } } catch (e) {}
   waitForGis(20);
   /* Si este navegador ya dio el permiso, intenta reconectar en silencio al abrir. */
-  if (hayPermiso()) setTimeout(function () { connect(false); }, 2500);
+  if (hayPermiso() && cuentaGuardada()) setTimeout(function () { connect(false); }, 2500);
   /* API para el botón general «Sincronizar ahora» del panel */
   window.AxisGcal = {
     hayPermiso: hayPermiso,
