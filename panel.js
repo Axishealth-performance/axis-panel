@@ -2047,6 +2047,57 @@ async function sincronizarFacturasDrive({ caja, interactivo, onEstado }) {
   }
 }
 
+// ---------- Emparejar cada factura emitida con sus cobros (por nombre del cliente, importe y fecha)
+const PALABRAS_SUELTAS = new Set(["de", "del", "la", "las", "los", "y", "s", "l", "u", "sl", "slu", "sa"]);
+const trozosNombre = (n) => stripAccents(String(n || "")).toLowerCase().split(/[\s.,]+/).filter((t) => t && !PALABRAS_SUELTAS.has(t));
+// Mismo cliente: coincide el nombre de pila y, si los dos traen apellidos, al menos uno.
+function mismoCliente(a, b) {
+  const x = trozosNombre(a), y = trozosNombre(b);
+  if (!x.length || !y.length || x[0] !== y[0]) return false;
+  const [corto, largo] = x.length <= y.length ? [x, y] : [y, x];
+  return corto.length === 1 ? largo.length === 1 : corto.slice(1).some((t) => largo.includes(t));
+}
+// Devuelve { porCobro: Map id del cobro → factura, sueltas: Map id de factura → motivo }.
+// «aMano» (id de factura → cliente) sirve para facturas a nombre de una empresa o de otra persona.
+function emparejarFacturas(facturas, cobros, aMano) {
+  const porCobro = new Map(), sueltas = new Map(), hechas = new Set();
+  const cent = (v) => Math.round(v * 100);
+  const dias = (p, f) => Math.abs(new Date(p.d) - new Date(f.fecha)) / 864e5;
+  const candidatos = (f, plazo) => cobros
+    .filter((p) => !porCobro.has(p.id) && (aMano[f.id] ? normName(p.cl) === normName(aMano[f.id]) : mismoCliente(f.cliente, p.cl) && dias(p, f) <= plazo))
+    .sort((a, b) => dias(a, f) - dias(b, f));
+  const casar = (f, lista) => { for (const p of lista) porCobro.set(p.id, f); hechas.add(f.id); };
+  const plazo = (f) => aMano[f.id] ? Infinity : 90;
+  // 1) Un cobro del mismo importe.
+  for (const f of facturas) {
+    const p = candidatos(f, plazo(f)).find((x) => cent(x.amt) === f.total_cents);
+    if (p) casar(f, [p]);
+  }
+  // 2) Varios cobros que sumen justo la factura.
+  for (const f of facturas) {
+    if (hechas.has(f.id)) continue;
+    const c = candidatos(f, plazo(f)).slice(0, 14);
+    let mejor = null;
+    const buscar = (i, resto, elegidos) => {
+      if (mejor) return;
+      if (resto === 0) { mejor = elegidos; return; }
+      for (let j = i; j < c.length && elegidos.length < 6; j++) if (cent(c[j].amt) <= resto) buscar(j + 1, resto - cent(c[j].amt), [...elegidos, c[j]]);
+    };
+    buscar(0, f.total_cents, []);
+    if (mejor) casar(f, mejor);
+  }
+  // 3) Las puestas a mano cubren los cobros enteros de ese cliente que quepan.
+  for (const f of facturas) {
+    if (hechas.has(f.id)) continue;
+    let resto = f.total_cents;
+    const caben = [];
+    if (aMano[f.id]) for (const p of candidatos(f, Infinity)) if (cent(p.amt) <= resto) { caben.push(p); resto -= cent(p.amt); }
+    if (caben.length) casar(f, caben);
+    if (resto > 0) sueltas.set(f.id, caben.length ? `Quedan ${eurC(resto / 100)} sin cobro que los cubra` : aMano[f.id] ? "Ese cliente no tiene cobros libres que quepan" : candidatos(f, 90).length ? "El importe no coincide con sus cobros" : "No hay cobros de ese cliente");
+  }
+  return { porCobro, sueltas };
+}
+
 // ---------- Facturación para la gestoría: total cobrado cada mes, con factura (Drive › Ingresos) y sin factura
 function GestoriaTab({ payments, areaDe, caja, irASync }) {
   const h = React.createElement;
@@ -2060,14 +2111,25 @@ function GestoriaTab({ payments, areaDe, caja, irASync }) {
   const [mesSel, setMesSel] = useState(hoy.slice(0, 7));
   const [sinEfectivo, setSinEfectivo] = useState(false);
   const [abierto, setAbierto] = useState(null);
+  const [aMano, setAMano] = useState({});
   const cargar = async () => {
     if (!listo) return;
     const r = await sb.from("conta_facturas_emitidas").select("*").order("fecha", { ascending: true }).range(0, 4999);
     if (r.error) { setError("No se han podido leer las facturas emitidas (" + r.error.message + ")."); return; }
     setError("");
     setFacturas(r.data || []);
+    const a = await sb.from("axis_ajustes").select("valor").eq("clave", "facturas_cliente").maybeSingle();
+    if (!a.error) setAMano(a.data && a.data.valor || {});
   };
   useEffect(() => { if (listo) cargar(); }, [listo]);
+  const asignar = async (id, cliente) => {
+    const nuevo = { ...aMano };
+    if (cliente) nuevo[id] = cliente; else delete nuevo[id];
+    const r = await sb.from("axis_ajustes").upsert({ clave: "facturas_cliente", valor: nuevo, updated_at: new Date().toISOString() }).select();
+    if (r.error) { setError("No se ha podido guardar (" + r.error.message + "). Solo un administrador puede asignar facturas."); return; }
+    setError("");
+    setAMano(nuevo);
+  };
 
   // Total cobrado cada mes (lo que entra de verdad, con IVA): AimHarder, Caja y pagos externos.
   const cobrado = useMemo(() => {
@@ -2123,19 +2185,24 @@ function GestoriaTab({ payments, areaDe, caja, irASync }) {
   const pct = (a, b) => b > 0 ? `${Math.round(a / b * 100)} %` : "–";
   const ivaAnio = ivaDeMeses(anio), ivaMes = ivaDeMeses(mesSel);
   const dosLineas = (con, sin) => [h("div", { key: "c" }, "Con IVA (21 %): ", h("b", null, eur(con))), h("div", { key: "s" }, "Sin IVA (exento): ", h("b", null, eur(sin)))];
+  // Qué cobros tienen factura, mirando todos los cobros (una factura puede ser de otro mes).
+  const pareja = useMemo(() => emparejarFacturas(facturas, payments.filter((p) => p.st === "fin" && p.amt > 0 && p.d), aMano), [facturas, payments, aMano]);
+  const clientes = [...new Set(payments.filter((p) => p.st === "fin" && p.amt > 0 && p.cl).map((p) => p.cl))].sort((a, b) => a.localeCompare(b, "es"));
+  const porRevisar = facturas.filter((f) => f.fecha.startsWith(anio) && (pareja.sueltas.has(f.id) || aMano[f.id]));
   // Lo vendido en el mes elegido, agrupado por producto.
   const productos = (() => {
     const m = new Map();
     for (const p of vendidos) {
       if (!p.d.startsWith(mesSel)) continue;
       const a = areaDe(p), rate = ivaDeCobro(p, areaDe), clave = `${a.producto}|${a.area}|${rate}`;
-      const g = m.get(clave) || m.set(clave, { clave, producto: a.producto, area: a.area, rate, total: 0, ventas: [] }).get(clave);
+      const g = m.get(clave) || m.set(clave, { clave, producto: a.producto, area: a.area, rate, total: 0, con: 0, ventas: [] }).get(clave);
       g.total += p.amt;
+      if (pareja.porCobro.has(p.id)) g.con += p.amt;
       g.ventas.push(p);
     }
     return [...m.values()].sort((x, y) => y.total - x.total);
   })();
-  const baseCon = ivaMes.ventaCon / 1.21;
+  const prodTot = productos.reduce((a, g) => ({ n: a.n + g.ventas.length, total: a.total + g.total, con: a.con + g.con, sinSin: a.sinSin + (g.rate ? 0 : g.total - g.con), sinCon: a.sinCon + (g.rate ? g.total - g.con : 0) }), { n: 0, total: 0, con: 0, sinSin: 0, sinCon: 0 });
   const resumenTexto = (ym, d) => [
     `Facturación ${monthLabel(ym)}`,
     sinEfectivo ? `Total cobrado: ${eur(d.total)}` : `Total cobrado: ${eur(d.total)} (${d.nCobros} cobros; en efectivo ${eur(d.efectivo)})`,
@@ -2210,33 +2277,45 @@ function GestoriaTab({ payments, areaDe, caja, irASync }) {
         h("input", { type: "month", className: "axis-input", style: { width: 160 }, value: mesSel, onChange: (e) => e.target.value && setMesSel(e.target.value) }),
         h("small", null, "Pulsa un producto para ver cada venta")),
       productos.length === 0 ? h("div", { className: "ct-empty" }, "No hay ventas cobradas este mes.") : h("div", { style: { overflowX: "auto" } }, h("table", { className: "ct-table", style: { borderCollapse: "collapse", width: "100%", minWidth: 760 } },
-        h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Producto"), h("th", { style: th }, "Ventas"), h("th", { style: th }, "Sin IVA (exento)"), h("th", { style: th }, "Con IVA (21 %)"), h("th", { style: th }, "de ello base"), h("th", { style: th }, "de ello IVA"), h("th", { style: th }, "Total"))),
-        h("tbody", null, productos.flatMap((g) => [
-          h("tr", { key: g.clave, className: "clic", onClick: () => setAbierto(abierto === g.clave ? null : g.clave), "aria-expanded": abierto === g.clave },
-            h("td", { style: { ...td, textAlign: "left", fontWeight: 700, whiteSpace: "normal" } }, abierto === g.clave ? "▾ " : "▸ ", g.producto, " ", h("span", { className: "ct-chip" + (g.rate ? "" : " ok") }, g.area)),
-            h("td", { style: { ...td, color: C_MUTED } }, g.ventas.length),
-            h("td", { style: { ...td, fontWeight: 600 } }, g.rate ? "–" : eur(g.total)),
-            h("td", { style: { ...td, fontWeight: 600 } }, g.rate ? eur(g.total) : "–"),
-            h("td", { style: { ...td, color: C_MUTED } }, g.rate ? eur(g.total / (1 + g.rate)) : "–"),
-            h("td", { style: { ...td, color: C_MUTED } }, g.rate ? eur(g.total - g.total / (1 + g.rate)) : "–"),
-            h("td", { style: { ...td, fontWeight: 800 } }, eur(g.total))),
-          ...(abierto === g.clave ? g.ventas.slice().sort((x, y) => x.d.localeCompare(y.d)).map((p) => {
-            const celda = { ...td, fontSize: 12.5, color: C_MUTED, background: "#F7F9F8", padding: "6px 10px" };
-            return h("tr", { key: g.clave + p.id },
-              h("td", { style: { ...celda, textAlign: "left", paddingLeft: 28, whiteSpace: "normal" } }, `${fmtDMY(p.d)} · ${p.cl} · ${metodoLabel(p.met)}`),
-              h("td", { style: celda }),
-              h("td", { style: celda }, g.rate ? "" : eur(p.amt)),
-              h("td", { style: celda }, g.rate ? eur(p.amt) : ""),
-              h("td", { style: celda }, g.rate ? eur(p.amt / (1 + g.rate)) : ""),
-              h("td", { style: celda }, g.rate ? eur(p.amt - p.amt / (1 + g.rate)) : ""),
-              h("td", { style: celda }, eur(p.amt)));
-          }) : [])
-        ])),
-        h("tfoot", null,
-          h("tr", null, h("td", { style: { ...tdT, textAlign: "left" } }, "Vendido en el mes"), h("td", { style: tdT }, productos.reduce((a, g) => a + g.ventas.length, 0)), h("td", { style: tdT }, eur(ivaMes.ventaSin)), h("td", { style: tdT }, eur(ivaMes.ventaCon)), h("td", { style: tdT }, eur(baseCon)), h("td", { style: tdT }, eur(ivaMes.ventaCon - baseCon)), h("td", { style: tdT }, eur(ivaMes.ventaCon + ivaMes.ventaSin))),
-          h("tr", null, h("td", { style: { ...td, textAlign: "left", color: C_GOOD } }, "− Ya con factura"), h("td", { style: td }, selFilas.nFras || "–"), h("td", { style: td }, eur(ivaMes.fraSin)), h("td", { style: td }, eur(ivaMes.fraCon)), h("td", { style: td }, eur(ivaMes.fraCon / 1.21)), h("td", { style: td }, eur(ivaMes.fraCon - ivaMes.fraCon / 1.21)), h("td", { style: td }, eur(selFilas.conFra))),
-          h("tr", null, h("td", { style: { ...tdT, textAlign: "left", color: "#B45309" } }, "Sin factura"), h("td", { style: tdT }), h("td", { style: tdT }, eur(ivaMes.sinSin)), h("td", { style: tdT }, eur(ivaMes.sinCon)), h("td", { style: tdT }, eur(ivaMes.sinCon / 1.21)), h("td", { style: tdT }, eur(ivaMes.sinCon - ivaMes.sinCon / 1.21)), h("td", { style: tdT }, eur(selFilas.sinFra)))))),
-      h("p", { className: "ct-note" }, "Sin IVA (exento) = fisioterapia, nutrición, psicología y la valoración inicial suelta. Con IVA (21 %) = entrenamiento, grupos, packs de iniciación y viaje. Las facturas no van enlazadas a cada venta, así que lo facturado se resta del total del mes y no producto a producto; un importe negativo significa que ese mes se facturó más de esa clase de lo cobrado.")),
+        h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Producto"), h("th", { style: th }, "Ventas"), h("th", { style: th }, "Vendido"), h("th", { style: th }, "Con factura"), h("th", { style: th }, "Sin factura · sin IVA"), h("th", { style: th }, "Sin factura · con IVA"), h("th", { style: th }, "de ello IVA"))),
+        h("tbody", null, productos.flatMap((g) => {
+          const sin = g.total - g.con;
+          return [
+            h("tr", { key: g.clave, className: "clic", onClick: () => setAbierto(abierto === g.clave ? null : g.clave), "aria-expanded": abierto === g.clave },
+              h("td", { style: { ...td, textAlign: "left", fontWeight: 700, whiteSpace: "normal" } }, abierto === g.clave ? "▾ " : "▸ ", g.producto, " ", h("span", { className: "ct-chip" + (g.rate ? "" : " ok") }, `${g.area} · ${g.rate ? "21 %" : "exento"}`)),
+              h("td", { style: { ...td, color: C_MUTED } }, g.ventas.length),
+              h("td", { style: { ...td, fontWeight: 800 } }, eur(g.total)),
+              h("td", { style: { ...td, color: C_GOOD, fontWeight: 600 } }, g.con ? eur(g.con) : "–"),
+              h("td", { style: { ...td, fontWeight: 600 } }, !g.rate && sin > 0.005 ? eur(sin) : "–"),
+              h("td", { style: { ...td, fontWeight: 600 } }, g.rate && sin > 0.005 ? eur(sin) : "–"),
+              h("td", { style: { ...td, color: C_MUTED } }, g.rate && sin > 0.005 ? eur(sin - sin / (1 + g.rate)) : "–")),
+            ...(abierto === g.clave ? g.ventas.slice().sort((x, y) => x.d.localeCompare(y.d)).map((p) => {
+              const celda = { ...td, fontSize: 12.5, color: C_MUTED, background: "#F7F9F8", padding: "6px 10px" };
+              const f = pareja.porCobro.get(p.id);
+              return h("tr", { key: g.clave + p.id },
+                h("td", { style: { ...celda, textAlign: "left", paddingLeft: 28, whiteSpace: "normal" } }, `${fmtDMY(p.d)} · ${p.cl} · ${metodoLabel(p.met)}`),
+                h("td", { style: celda }),
+                h("td", { style: celda }, eur(p.amt)),
+                h("td", { style: { ...celda, color: C_GOOD } }, f ? `✓ ${f.numero || "s/n"}` : ""),
+                h("td", { style: celda }, !f && !g.rate ? eur(p.amt) : ""),
+                h("td", { style: celda }, !f && g.rate ? eur(p.amt) : ""),
+                h("td", { style: celda }, !f && g.rate ? eur(p.amt - p.amt / (1 + g.rate)) : ""));
+            }) : [])
+          ];
+        })),
+        h("tfoot", null, h("tr", null, h("td", { style: { ...tdT, textAlign: "left" } }, "Total del mes"), h("td", { style: tdT }, prodTot.n), h("td", { style: tdT }, eur(prodTot.total)), h("td", { style: { ...tdT, color: C_GOOD } }, eur(prodTot.con)), h("td", { style: tdT }, eur(prodTot.sinSin)), h("td", { style: tdT }, eur(prodTot.sinCon)), h("td", { style: tdT }, eur(prodTot.sinCon - prodTot.sinCon / 1.21)))))),
+      h("p", { className: "ct-note" }, "Exento (sin IVA) = fisioterapia, nutrición, psicología y la valoración inicial suelta. Con IVA (21 %) = entrenamiento, grupos, packs de iniciación y viaje. Cada factura se empareja con sus cobros por el nombre del cliente, el importe y la fecha. Esta tabla va por el mes de la venta y las tarjetas de arriba por la fecha de la factura, así que sus cifras pueden no coincidir.")),
+    porRevisar.length > 0 && h("section", { className: "ct-card" },
+      h("div", { className: "ct-h" }, h("h2", { className: "axis-display" }, "Facturas por revisar"), h("small", null, "Si una factura va a nombre de una empresa o de otra persona, elige de qué cliente son los cobros")),
+      h("div", { style: { overflowX: "auto" } }, h("table", { className: "ct-table", style: { borderCollapse: "collapse", width: "100%", minWidth: 700 } },
+        h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Factura"), h("th", { style: th }, "Total"), h("th", { style: { ...th, textAlign: "left" } }, "Qué pasa"), h("th", { style: { ...th, textAlign: "left" } }, "Los cobros son de"))),
+        h("tbody", null, porRevisar.map((f) => h("tr", { key: f.id },
+          h("td", { style: { ...td, textAlign: "left", whiteSpace: "normal" } }, `${f.numero || "s/n"} · ${fmtDMY(f.fecha)} · ${f.cliente}`),
+          h("td", { style: { ...td, fontWeight: 700 } }, eur(f.total_cents / 100)),
+          h("td", { style: { ...td, textAlign: "left", whiteSpace: "normal", color: pareja.sueltas.has(f.id) ? "#B45309" : C_GOOD } }, pareja.sueltas.get(f.id) || "✓ Emparejada a mano"),
+          h("td", { style: { ...td, textAlign: "left" } }, h("select", { className: "axis-input", "aria-label": `Cliente de la factura ${f.numero || ""}`, value: aMano[f.id] || "", onChange: (e) => asignar(f.id, e.target.value), style: { maxWidth: 240 } },
+            h("option", { value: "" }, "— automático —"),
+            clientes.map((c) => h("option", { key: c, value: c }, c)))))))))),
     h("section", { className: "ct-card" },
       h("div", { className: "ct-h" },
         h("h2", { className: "axis-display" }, `Detalle · ${monthLabel(mesSel)}`),
