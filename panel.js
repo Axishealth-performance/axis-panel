@@ -1154,7 +1154,7 @@ const fmtN = (n) => Number.isInteger(n) ? String(n) : n.toFixed(1).replace(".", 
 const PCT_100 = { "Entrenamiento personal": 1, "Fisioterapia": 1, "Performance Group": 1, "Valoración inicial": 1 };
 const PAGO_COACH = {
   marc: { pct: PCT_100, irpf: 0.15, factura21: ["Fisioterapia", "Valoración inicial"], notas: ["The Axis Club no suma en su pago.", "Fisioterapia y valoración inicial: facturan a Axis con IVA del 21 % incluido en el valor de la sesión. La fisio de un bono de Erik se factura como entrenamiento personal."] },
-  erik: { pct: PCT_100, irpf: 0.15, sinIva: true, notas: ["The Axis Club no suma en su pago.", "Erik factura sin IVA: por banco, el valor y su IVA van sumados en un único importe, y la retención del IRPF se aplica sobre ese total."] },
+  erik: { pct: PCT_100, irpf: 0.15, sinIva: true, notas: ["The Axis Club no suma en su pago.", "Erik no factura IVA: cada sesión cuenta por el importe completo que pagó el cliente (IVA incluido), y la retención del IRPF se aplica sobre ese total."] },
   marti: {
     pct: { "Nutrición": 0.7, "Fisioterapia": 0.7 },
     notas: ["Pack trimestral de nutrición = 4 sesiones: valoración inicial, entrega del pack nutricional y 2 seguimientos (precio del pack ÷ 4 por sesión).", "Martí es el único nutricionista: los packs de nutrición solo cubren sus sesiones de nutrición."]
@@ -1235,7 +1235,7 @@ function pagoCoach(k, ledger, sessions, coaches, prefix, hoy, nowMin) {
       concepto = conOtro ? "Valoración inicial (con otro entrenador)" : "Valoración inicial (solo)";
     }
     // Marc y Sergio facturan a Axis la fisio y la valoración con el 21 % incluido.
-    const iva = (cfg.factura21 || []).includes(r.tipo) ? 0.21 : ivaFila(r, k);
+    const iva = cfg.sinIva ? 0 : (cfg.factura21 || []).includes(r.tipo) ? 0.21 : ivaFila(r, k);
     // Fisio de un bono de Erik dada por otro: se factura como entrenamiento personal.
     if (cfg.factura21 && r.tipo === "Fisioterapia" && r.seller === "erik") { key = "Entrenamiento personal"; concepto = "Entrenamiento personal"; }
     const base = r.value / (1 + iva);
@@ -1329,8 +1329,8 @@ function PagoCoach({ k, p, ledger, sessions, coaches, periodo, month, year, etiq
   const fmtD = (d) => d ? d.slice(8, 10) + "/" + d.slice(5, 7) + (d.slice(0, 4) !== String(year) && d.slice(0, 4) !== month.slice(0, 4) ? "/" + d.slice(2, 4) : "") : "–";
   const h = React.createElement;
   const filasGrupo = (g, lineas, subtotal, subtotalIva) => lineas.length === 0 ? null : h(React.Fragment, { key: g },
-    h("tr", null, h("td", { style: tdG, colSpan: 4 }, titulos[g]), h("td", { style: { ...tdG, textAlign: "right" } }, eur2(subtotal)), h("td", { style: { ...tdG, textAlign: "right" } }, eur2(subtotalIva))),
-    lineas.map((l) => h("tr", { key: g + l.concepto }, h("td", { style: { ...tdL, paddingLeft: 18 } }, l.concepto), h("td", { style: { ...td, fontWeight: 700 } }, fmtN(l.n)), h("td", { style: td }, l.concepto.startsWith("The Axis Club") ? "–" : eur2(l.base)), h("td", { style: td }, l.regla), h("td", { style: { ...td, fontWeight: 700 } }, eur2(l.pago)), h("td", { style: { ...td, color: C_MUTED } }, eur2(l.pagoIva)))));
+    h("tr", null, h("td", { style: tdG, colSpan: 4 }, titulos[g]), h("td", { style: { ...tdG, textAlign: "right" } }, eur2(subtotal)), !PAGO_COACH[k].sinIva && h("td", { style: { ...tdG, textAlign: "right" } }, eur2(subtotalIva))),
+    lineas.map((l) => h("tr", { key: g + l.concepto }, h("td", { style: { ...tdL, paddingLeft: 18 } }, l.concepto), h("td", { style: { ...td, fontWeight: 700 } }, fmtN(l.n)), h("td", { style: td }, l.concepto.startsWith("The Axis Club") ? "–" : eur2(l.base)), h("td", { style: td }, l.regla), h("td", { style: { ...td, fontWeight: 700 } }, eur2(l.pago)), !PAGO_COACH[k].sinIva && h("td", { style: { ...td, color: C_MUTED } }, eur2(l.pagoIva)))));
   const pend = { n: r.pendientes.length, pago: r.pendientes.reduce((a, x) => a + x.pago, 0) };
   const pendPorCliente = Object.entries(r.pendientes.reduce((m, x) => ((m[x.quien] = m[x.quien] || []).push(x), m), {})).sort((a, b) => b[1].length - a[1].length);
   const sinB = [...new Set(r.sinBono.map((d) => d.quien))];
@@ -1340,7 +1340,7 @@ function PagoCoach({ k, p, ledger, sessions, coaches, periodo, month, year, etiq
     h("h2", { className: "axis-display", style: h2s }, "A pagar a ", p.short, " · ", etiquetaPeriodo),
     h("div", { style: { margin: "6px 0 12px", padding: "10px 14px", background: C_SOFT, borderRadius: 8, fontSize: 12 } },
       h("div", { style: { fontWeight: 700, marginBottom: 4, textTransform: "uppercase", letterSpacing: ".05em", fontSize: 11, color: C_MUTED } }, "Cómo se calcula el pago de ", p.short),
-      h("ul", { style: { margin: 0, paddingLeft: 18, lineHeight: 1.5 } }, leyendaPago(PAGO_COACH[k]).map((t) => h("li", { key: t, style: { fontWeight: 600 } }, t)), LEYENDA_COMUN.map((t) => h("li", { key: t, style: { color: C_MUTED } }, t)))),
+      h("ul", { style: { margin: 0, paddingLeft: 18, lineHeight: 1.5 } }, leyendaPago(PAGO_COACH[k]).map((t) => h("li", { key: t, style: { fontWeight: 600 } }, t)), LEYENDA_COMUN.filter((t) => !(PAGO_COACH[k].sinIva && t.startsWith("Valor de una sesión"))).map((t) => h("li", { key: t, style: { color: C_MUTED } }, t)))),
     h("div", { className: "axis-display", style: { fontSize: 34, fontWeight: 700, margin: "4px 0 4px" } }, eur2(r.aPagar)),
     r.total > 0 && h("div", { style: { display: "flex", gap: 18, flexWrap: "wrap", alignItems: "baseline", margin: "0 0 8px", padding: "8px 12px", background: C_SOFT, borderRadius: 10, fontSize: 13 } },
       h("span", null, "💶 En efectivo: ", h("b", { style: { fontSize: 18 } }, eur2(r.efectivoIva))),
@@ -1358,23 +1358,23 @@ function PagoCoach({ k, p, ledger, sessions, coaches, periodo, month, year, etiq
           " · a transferir ", h("b", { style: { color: C_INK } }, eur2(r.bancoNeto))) : null);
     })(),
     r.mes.length + r.atras.length === 0 ? h("p", { style: { fontSize: 13, color: C_MUTED, margin: 0 } }, "Nada cobrado que pagar en ", etiquetaPeriodo, ".") : h("table", { style: { borderCollapse: "collapse", width: "100%", minWidth: 560 } },
-      h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Concepto"), h("th", { style: th }, "Sesiones"), h("th", { style: th }, "Valor sin IVA"), h("th", { style: th }, "Tarifa"), h("th", { style: th }, "Sin IVA"), h("th", { style: th, title: "A pagar con el IVA de cada sesión: 21 % en general, 0 % en fisioterapia, nutrición y valoración suelta" }, "Con IVA"))),
+      h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Concepto"), h("th", { style: th }, "Sesiones"), h("th", { style: th }, PAGO_COACH[k].sinIva ? "Valor" : "Valor sin IVA"), h("th", { style: th }, "Tarifa"), h("th", { style: th }, PAGO_COACH[k].sinIva ? "Importe" : "Sin IVA"), !PAGO_COACH[k].sinIva && h("th", { style: th, title: "A pagar con el IVA de cada sesión: 21 % en general, 0 % en fisioterapia, nutrición y valoración suelta" }, "Con IVA"))),
       h("tbody", null,
         filasGrupo("mes", r.mes, r.totalMes, r.totalMesIva),
         filasGrupo("atras", r.atras, r.totalAtras, r.totalAtrasIva),
-        h("tr", null, h("td", { style: { ...tdT, textAlign: "left" } }, "Total sesiones"), h("td", { style: tdT }, fmtN([...r.mes, ...r.atras].reduce((a, l) => a + l.n, 0))), h("td", { style: tdT }), h("td", { style: tdT }), h("td", { style: tdT }, eur2(r.total)), h("td", { style: tdT }, eur2(r.totalIva))))),
+        h("tr", null, h("td", { style: { ...tdT, textAlign: "left" } }, "Total sesiones"), h("td", { style: tdT }, fmtN([...r.mes, ...r.atras].reduce((a, l) => a + l.n, 0))), h("td", { style: tdT }), h("td", { style: tdT }), h("td", { style: tdT }, eur2(r.total)), !PAGO_COACH[k].sinIva && h("td", { style: tdT }, eur2(r.totalIva))))),
     pend.n > 0 && h("div", { style: { marginTop: 14, padding: "10px 14px", border: `1px dashed ${C_LINE}`, borderRadius: 8, fontSize: 12 } },
       h("div", { style: { fontWeight: 700, fontSize: 13 } }, "Pendiente de cobro (no se paga todavía): ", pend.n, " ", pend.n === 1 ? "sesión" : "sesiones", " · ", eur2(pend.pago)),
       h("div", { style: { color: C_MUTED, margin: "2px 0 6px" } }, "Sesiones ya impartidas", periodo === "mes" ? ` hasta ${nombreMes}` : "", " de bonos que el cliente aún no ha pagado. Se pagarán el mes en que se cobren."),
       h("ul", { style: { margin: 0, paddingLeft: 18, lineHeight: 1.5 } }, pendPorCliente.map(([c, xs]) => h("li", { key: c }, h("b", null, c), " · ", xs.length, " ", xs.length === 1 ? "sesión" : "sesiones", " (", xs.map((x) => fmtD(x.date)).join(", "), ") · ", eur2(xs.reduce((a, x) => a + x.pago, 0)))))),
     sinB.length > 0 && h("p", { style: { margin: "10px 0 0", fontSize: 12, color: C_WARN } }, r.sinBono.length, " ", r.sinBono.length === 1 ? "sesión sin bono que la cubra no suma nada" : "sesiones sin bono que las cubra no suman nada", " (revisar cobro): ", sinB.join(", "), "."),
     meses.length > 0 && h("table", { style: { borderCollapse: "collapse", width: "100%", maxWidth: 520, marginTop: 14 } },
-      h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Mes de pago"), h("th", { style: th }, "Del mes (sin IVA)"), h("th", { style: th }, "Atrasadas (sin IVA)"), h("th", { style: th }, "A pagar"))),
+      h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Mes de pago"), h("th", { style: th }, PAGO_COACH[k].sinIva ? "Del mes" : "Del mes (sin IVA)"), h("th", { style: th }, PAGO_COACH[k].sinIva ? "Atrasadas" : "Atrasadas (sin IVA)"), h("th", { style: th }, "A pagar"))),
       h("tbody", null, meses.map((x) => h("tr", { key: x.m }, h("td", { style: tdL }, monthLabel(x.m)), h("td", { style: td }, eur2(x.mes)), h("td", { style: td }, x.atras ? eur2(x.atras) : "–"), h("td", { style: { ...td, fontWeight: 700 } }, eur2(x.aPagar)))))),
     todas.length > 0 && h("details", { style: { marginTop: 14 } },
       h("summary", { style: { cursor: "pointer", fontSize: 13, fontWeight: 700 } }, "Ver el cálculo sesión a sesión (", todas.length, ")"),
       h("div", { style: { overflowX: "auto", marginTop: 8 } }, h("table", { style: { borderCollapse: "collapse", width: "100%", minWidth: 720 } },
-        h("thead", null, h("tr", null, ["Fecha", "Hora", "Tipo", "Cliente / asistentes", "Bono de origen", "Cobro"].map((t) => h("th", { key: t, style: { ...th, textAlign: "left" } }, t)), h("th", { style: th }, "Valor sin IVA"), h("th", { style: th }, "A pagar"))),
+        h("thead", null, h("tr", null, ["Fecha", "Hora", "Tipo", "Cliente / asistentes", "Bono de origen", "Cobro"].map((t) => h("th", { key: t, style: { ...th, textAlign: "left" } }, t)), h("th", { style: th }, PAGO_COACH[k].sinIva ? "Valor" : "Valor sin IVA"), h("th", { style: th }, "A pagar"))),
         h("tbody", null, todas.map((d, i) => h("tr", { key: i, style: { background: d.sinBono ? "#FEF3E7" : d.pendiente ? C_SOFT : d.atras ? "#EEF4FB" : void 0, color: d.pendiente ? C_MUTED : void 0 } }, h("td", { style: tdL }, fmtD(d.date)), h("td", { style: tdL }, d.start || "–"), h("td", { style: tdL }, d.tipo), h("td", { style: tdL }, d.quien), h("td", { style: { ...tdL, color: d.sinBono ? C_WARN : void 0 } }, d.origen), h("td", { style: { ...tdL, color: d.sinBono ? C_WARN : void 0 } }, estado(d)), h("td", { style: td }, d.base == null ? "–" : eur2(d.base)), h("td", { style: { ...td, fontWeight: 700 } }, d.pendiente || d.sinBono ? "–" : eur2(d.pago))))))),
       h("p", { style: { margin: "6px 0 0", fontSize: 11, color: C_MUTED } }, "Azul: sesión de un mes anterior que se paga ahora porque se ha cobrado ahora. Gris: pendiente de cobro, aún no se paga. Naranja: sin bono que la cubra.")));
 }
@@ -2769,8 +2769,8 @@ function GestionTab({ payments, sessions, coaches, nowMin }) {
       `*${P(x.k).short}: ${eur2(x.r.aPagar)}*`,
       `• 💶 En efectivo (sin factura): ${eur2(x.r.efectivoIva)}`,
       `• 🏦 Por banco: ${eur2(x.r.bancoNeto)}` + (x.r.bancoIrpf ? ` (factura ${eur2(x.r.bancoFactura)} − IRPF ${eur2(x.r.bancoIrpf)})` : ""),
-      `• Sesiones de ${nombreMes} ya cobradas: ${eur2(x.r.totalMes)} (sin IVA)`,
-      ...(x.r.totalAtras ? [`• De meses anteriores cobradas en ${nombreMes}: ${eur2(x.r.totalAtras)} (sin IVA)`] : []),
+      `• Sesiones de ${nombreMes} ya cobradas: ${eur2(x.r.totalMes)}${PAGO_COACH[x.k].sinIva ? "" : " (sin IVA)"}`,
+      ...(x.r.totalAtras ? [`• De meses anteriores cobradas en ${nombreMes}: ${eur2(x.r.totalAtras)}${PAGO_COACH[x.k].sinIva ? "" : " (sin IVA)"}`] : []),
       ...(x.r.pendientes.length ? [`• Pendiente de cobro (aún no se paga): ${x.r.pendientes.length} sesiones · ${eur2(x.pend)}`] : []),
       ""
     ]),
@@ -2897,9 +2897,9 @@ function GestionTab({ payments, sessions, coaches, nowMin }) {
     resumenSec,
 
     seccion(`Pagos a entrenadores · ${etiqueta}`, pagos.length > 0 && botonCopiar("pagos", textoPagos),
-      h("p", { style: nota }, "Se paga cada sesión el mes en que se cobra su bono. «En efectivo» es lo que sale de cobros en efectivo: se paga completo, sin factura ni IRPF. «Por banco» es el resto, con factura (IVA) y retención de IRPF si la tiene. El detalle sesión a sesión está en «Por persona»."),
+      h("p", { style: nota }, "Se paga cada sesión el mes en que se cobra su bono. «En efectivo» es lo que sale de cobros en efectivo: se paga completo, sin factura ni IRPF. «Por banco» es el resto, con factura (IVA) y retención de IRPF si la tiene. Las dos primeras columnas van sin IVA, salvo en Erik, que no factura IVA y va por el importe completo. El detalle sesión a sesión está en «Por persona»."),
       pagos.length === 0 ? h("p", { style: { fontSize: 13, color: C_MUTED, margin: 0 } }, "Nada que pagar en ", etiqueta, ".") : h("table", { style: { borderCollapse: "collapse", width: "100%", minWidth: 900 } },
-        h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Entrenador"), h("th", { style: th }, `Sesiones de ${nombreMes} (sin IVA)`), h("th", { style: th }, "Meses anteriores (sin IVA)"), h("th", { style: th, title: "Importe completo, sin factura ni IRPF" }, "En efectivo"), h("th", { style: th, title: "Total de la factura, con su IVA" }, "Factura banco"), h("th", { style: th }, "Retención IRPF"), h("th", { style: th, title: "Lo que se transfiere" }, "Por banco"), h("th", { style: th, title: "Efectivo + transferencia" }, "A pagar"), h("th", { style: th }, "Pendiente de cobro"), h("th", { style: th }, "Sin pago"))),
+        h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Entrenador"), h("th", { style: th }, `Sesiones de ${nombreMes}`), h("th", { style: th }, "De meses anteriores"), h("th", { style: th, title: "Importe completo, sin factura ni IRPF" }, "En efectivo"), h("th", { style: th, title: "Total de la factura, con su IVA" }, "Factura banco"), h("th", { style: th }, "Retención IRPF"), h("th", { style: th, title: "Lo que se transfiere" }, "Por banco"), h("th", { style: th, title: "Efectivo + transferencia" }, "A pagar"), h("th", { style: th }, "Pendiente de cobro"), h("th", { style: th }, "Sin pago"))),
         h("tbody", null,
           pagos.map((x) => h("tr", { key: x.k }, h("td", { style: { ...tdL, fontWeight: 700 } }, h("span", { style: { display: "inline-flex", alignItems: "center", gap: 6 } }, h(Swatch, { color: P(x.k).color }), P(x.k).name)), h("td", { style: td }, eur2(x.r.totalMes)), h("td", { style: td }, x.r.totalAtras ? eur2(x.r.totalAtras) : "–"), h("td", { style: { ...td, fontWeight: 700, color: C_GOOD } }, x.r.efectivoIva ? eur2(x.r.efectivoIva) : "–"), h("td", { style: td }, x.r.bancoFactura ? eur2(x.r.bancoFactura) : "–"), h("td", { style: td }, x.r.bancoIrpf ? "−" + eur2(x.r.bancoIrpf) : "–"), h("td", { style: td }, x.r.bancoNeto ? eur2(x.r.bancoNeto) : "–"), h("td", { style: { ...td, fontWeight: 800 } }, eur2(x.r.aPagar)), h("td", { style: { ...td, color: C_MUTED } }, x.r.pendientes.length ? `${x.r.pendientes.length} · ${eur2(x.pend)}` : "–"), h("td", { style: { ...td, color: x.r.sinBono.length ? C_WARN : void 0, fontWeight: x.r.sinBono.length ? 700 : 400 } }, x.r.sinBono.length || "–"))),
           h("tr", null, h("td", { style: { ...tdT, textAlign: "left" } }, "Total"), ...["totalMes", "totalAtras", "efectivoIva", "bancoFactura", "bancoIrpf", "bancoNeto"].map((c) => h("td", { key: c, style: c === "efectivoIva" ? { ...tdT, color: C_GOOD } : tdT }, eur2(pagos.reduce((a, x) => a + x.r[c], 0)))), h("td", { style: tdT }, eur2(totalPagar)), h("td", { style: { ...tdT, color: C_MUTED } }, eur2(totalPend)), h("td", { style: tdT }, pagos.reduce((a, x) => a + x.r.sinBono.length, 0) || "–"))))),
