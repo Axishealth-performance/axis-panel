@@ -2048,7 +2048,7 @@ async function sincronizarFacturasDrive({ caja, interactivo, onEstado }) {
 }
 
 // ---------- Facturación para la gestoría: total cobrado cada mes, con factura (Drive › Ingresos) y sin factura
-function GestoriaTab({ payments, caja, irASync }) {
+function GestoriaTab({ payments, areaDe, caja, irASync }) {
   const h = React.createElement;
   const sb = window.__cajaSb;
   const listo = !!sb && caja.estado === "ok";
@@ -2059,6 +2059,7 @@ function GestoriaTab({ payments, caja, irASync }) {
   const [anio, setAnio] = useState(hoy.slice(0, 4));
   const [mesSel, setMesSel] = useState(hoy.slice(0, 7));
   const [sinEfectivo, setSinEfectivo] = useState(false);
+  const [abierto, setAbierto] = useState(null);
   const cargar = async () => {
     if (!listo) return;
     const r = await sb.from("conta_facturas_emitidas").select("*").order("fecha", { ascending: true }).range(0, 4999);
@@ -2104,13 +2105,42 @@ function GestoriaTab({ payments, caja, irASync }) {
     const c = cobradoDe(mesSel), f = porMes[mesSel] || { n: 0, total: 0, base: 0, iva: 0, lista: [] };
     return { total: c.total, efectivo: c.efectivo, nCobros: c.n, conFra: f.total, nFras: f.n, base: f.base, iva: f.iva, lista: f.lista, sinFra: c.total - f.total };
   })();
+  // Con y sin IVA: cada venta según el IVA de su servicio; cada factura, según el IVA que lleva.
+  // «Sin factura» con o sin IVA = lo vendido de cada clase − lo facturado de esa clase.
+  const vendidos = payments.filter((p) => p.st === "fin" && p.amt > 0 && p.d && !(sinEfectivo && p.met === "efectivo"));
+  const conIvaDeFactura = (f) => {
+    if (!(f.iva_cents > 0)) return 0;
+    const v = f.iva_cents / 0.21 * 1.21 / 100, total = f.total_cents / 100;
+    return total - v < 0.05 ? total : v;
+  };
+  const ivaDeMeses = (prefijo) => {
+    let ventaCon = 0, ventaSin = 0, fraCon = 0, fraSin = 0;
+    for (const p of vendidos) if (p.d.startsWith(prefijo)) { if (ivaDeCobro(p, areaDe) > 0) ventaCon += p.amt; else ventaSin += p.amt; }
+    for (const f of facturas) if (f.fecha.startsWith(prefijo)) { const c = conIvaDeFactura(f); fraCon += c; fraSin += f.total_cents / 100 - c; }
+    return { ventaCon, ventaSin, fraCon, fraSin, sinCon: ventaCon - fraCon, sinSin: ventaSin - fraSin };
+  };
   const eur = (v) => eurC(v);
   const pct = (a, b) => b > 0 ? `${Math.round(a / b * 100)} %` : "–";
+  const ivaAnio = ivaDeMeses(anio), ivaMes = ivaDeMeses(mesSel);
+  const dosLineas = (con, sin) => [h("div", { key: "c" }, "Con IVA (21 %): ", h("b", null, eur(con))), h("div", { key: "s" }, "Sin IVA (exento): ", h("b", null, eur(sin)))];
+  // Lo vendido en el mes elegido, agrupado por producto.
+  const productos = (() => {
+    const m = new Map();
+    for (const p of vendidos) {
+      if (!p.d.startsWith(mesSel)) continue;
+      const a = areaDe(p), rate = ivaDeCobro(p, areaDe), clave = `${a.producto}|${a.area}|${rate}`;
+      const g = m.get(clave) || m.set(clave, { clave, producto: a.producto, area: a.area, rate, total: 0, ventas: [] }).get(clave);
+      g.total += p.amt;
+      g.ventas.push(p);
+    }
+    return [...m.values()].sort((x, y) => y.total - x.total);
+  })();
+  const baseCon = ivaMes.ventaCon / 1.21;
   const resumenTexto = (ym, d) => [
     `Facturación ${monthLabel(ym)}`,
     sinEfectivo ? `Total cobrado: ${eur(d.total)}` : `Total cobrado: ${eur(d.total)} (${d.nCobros} cobros; en efectivo ${eur(d.efectivo)})`,
     `Con factura: ${eur(d.conFra)} (${d.nFras} facturas; base ${eur(d.base)} + IVA ${eur(d.iva)})`,
-    `Sin factura: ${eur(d.sinFra)}`,
+    `Sin factura: ${eur(d.sinFra)} (con IVA ${eur(ivaDeMeses(ym).sinCon)}; sin IVA ${eur(ivaDeMeses(ym).sinSin)})`,
     "",
     ...d.lista.map((f) => `${fmtDMY(f.fecha)} · ${f.numero || "s/n"} · ${f.cliente} · ${eur(f.total_cents / 100)}`)
   ].join("\n");
@@ -2154,8 +2184,8 @@ function GestoriaTab({ payments, caja, irASync }) {
     error && h("div", { className: "ct-aviso", style: { color: C_BAD } }, error),
     h("div", { className: "ct-kpis" },
       kpi(`Total cobrado · ${anio}`, eur(tot("total")), `${tot("nCobros")} cobros`, "#12211B"),
-      kpi("Con factura", eur(tot("conFra")), `${tot("nFras")} facturas · ${pct(tot("conFra"), tot("total"))} del total`, C_GOOD),
-      kpi("Sin factura", eur(tot("sinFra")), `${pct(tot("sinFra"), tot("total"))} del total`, tot("sinFra") < -0.005 ? C_BAD : "#D98E2B")),
+      kpi("Con factura", eur(tot("conFra")), [h("div", { key: "n" }, `${tot("nFras")} facturas · ${pct(tot("conFra"), tot("total"))} del total`), ...dosLineas(ivaAnio.fraCon, ivaAnio.fraSin)], C_GOOD),
+      kpi("Sin factura", eur(tot("sinFra")), [h("div", { key: "n" }, `${pct(tot("sinFra"), tot("total"))} del total`), ...dosLineas(ivaAnio.sinCon, ivaAnio.sinSin)], tot("sinFra") < -0.005 ? C_BAD : "#D98E2B")),
     h("section", { className: "ct-card" },
       h("div", { className: "ct-h" }, h("h2", { className: "axis-display" }, "Mes a mes"), h("small", null, "Pulsa un mes para ver sus facturas")),
       h("table", { className: "ct-table", style: { borderCollapse: "collapse", width: "100%", minWidth: 820 } },
@@ -2176,13 +2206,46 @@ function GestoriaTab({ payments, caja, irASync }) {
       h("p", { className: "ct-note" }, "Total cobrado = lo que ha entrado en el mes (AimHarder, Caja y pagos externos), con IVA " + (sinEfectivo ? "y SIN los cobros en efectivo (filtro «Sin efectivo»)" : "e incluido el efectivo") + "; los pendientes no cuentan. Con factura = facturas emitidas guardadas en Drive › facturas › mes › Ingresos, por la fecha de la factura. Sin factura = total cobrado − con factura. Si una factura es de un servicio cobrado fuera del panel, «Sin factura» puede salir negativo: en ese caso revisa ese mes.")),
     h("section", { className: "ct-card" },
       h("div", { className: "ct-h" },
+        h("h2", { className: "axis-display" }, `Ventas por producto · ${monthLabel(mesSel)}`),
+        h("input", { type: "month", className: "axis-input", style: { width: 160 }, value: mesSel, onChange: (e) => e.target.value && setMesSel(e.target.value) }),
+        h("small", null, "Pulsa un producto para ver cada venta")),
+      productos.length === 0 ? h("div", { className: "ct-empty" }, "No hay ventas cobradas este mes.") : h("div", { style: { overflowX: "auto" } }, h("table", { className: "ct-table", style: { borderCollapse: "collapse", width: "100%", minWidth: 760 } },
+        h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Producto"), h("th", { style: th }, "Ventas"), h("th", { style: th }, "Sin IVA (exento)"), h("th", { style: th }, "Con IVA (21 %)"), h("th", { style: th }, "de ello base"), h("th", { style: th }, "de ello IVA"), h("th", { style: th }, "Total"))),
+        h("tbody", null, productos.flatMap((g) => [
+          h("tr", { key: g.clave, className: "clic", onClick: () => setAbierto(abierto === g.clave ? null : g.clave), "aria-expanded": abierto === g.clave },
+            h("td", { style: { ...td, textAlign: "left", fontWeight: 700, whiteSpace: "normal" } }, abierto === g.clave ? "▾ " : "▸ ", g.producto, " ", h("span", { className: "ct-chip" + (g.rate ? "" : " ok") }, g.area)),
+            h("td", { style: { ...td, color: C_MUTED } }, g.ventas.length),
+            h("td", { style: { ...td, fontWeight: 600 } }, g.rate ? "–" : eur(g.total)),
+            h("td", { style: { ...td, fontWeight: 600 } }, g.rate ? eur(g.total) : "–"),
+            h("td", { style: { ...td, color: C_MUTED } }, g.rate ? eur(g.total / (1 + g.rate)) : "–"),
+            h("td", { style: { ...td, color: C_MUTED } }, g.rate ? eur(g.total - g.total / (1 + g.rate)) : "–"),
+            h("td", { style: { ...td, fontWeight: 800 } }, eur(g.total))),
+          ...(abierto === g.clave ? g.ventas.slice().sort((x, y) => x.d.localeCompare(y.d)).map((p) => {
+            const celda = { ...td, fontSize: 12.5, color: C_MUTED, background: "#F7F9F8", padding: "6px 10px" };
+            return h("tr", { key: g.clave + p.id },
+              h("td", { style: { ...celda, textAlign: "left", paddingLeft: 28, whiteSpace: "normal" } }, `${fmtDMY(p.d)} · ${p.cl} · ${metodoLabel(p.met)}`),
+              h("td", { style: celda }),
+              h("td", { style: celda }, g.rate ? "" : eur(p.amt)),
+              h("td", { style: celda }, g.rate ? eur(p.amt) : ""),
+              h("td", { style: celda }, g.rate ? eur(p.amt / (1 + g.rate)) : ""),
+              h("td", { style: celda }, g.rate ? eur(p.amt - p.amt / (1 + g.rate)) : ""),
+              h("td", { style: celda }, eur(p.amt)));
+          }) : [])
+        ])),
+        h("tfoot", null,
+          h("tr", null, h("td", { style: { ...tdT, textAlign: "left" } }, "Vendido en el mes"), h("td", { style: tdT }, productos.reduce((a, g) => a + g.ventas.length, 0)), h("td", { style: tdT }, eur(ivaMes.ventaSin)), h("td", { style: tdT }, eur(ivaMes.ventaCon)), h("td", { style: tdT }, eur(baseCon)), h("td", { style: tdT }, eur(ivaMes.ventaCon - baseCon)), h("td", { style: tdT }, eur(ivaMes.ventaCon + ivaMes.ventaSin))),
+          h("tr", null, h("td", { style: { ...td, textAlign: "left", color: C_GOOD } }, "− Ya con factura"), h("td", { style: td }, selFilas.nFras || "–"), h("td", { style: td }, eur(ivaMes.fraSin)), h("td", { style: td }, eur(ivaMes.fraCon)), h("td", { style: td }, eur(ivaMes.fraCon / 1.21)), h("td", { style: td }, eur(ivaMes.fraCon - ivaMes.fraCon / 1.21)), h("td", { style: td }, eur(selFilas.conFra))),
+          h("tr", null, h("td", { style: { ...tdT, textAlign: "left", color: "#B45309" } }, "Sin factura"), h("td", { style: tdT }), h("td", { style: tdT }, eur(ivaMes.sinSin)), h("td", { style: tdT }, eur(ivaMes.sinCon)), h("td", { style: tdT }, eur(ivaMes.sinCon / 1.21)), h("td", { style: tdT }, eur(ivaMes.sinCon - ivaMes.sinCon / 1.21)), h("td", { style: tdT }, eur(selFilas.sinFra)))))),
+      h("p", { className: "ct-note" }, "Sin IVA (exento) = fisioterapia, nutrición, psicología y la valoración inicial suelta. Con IVA (21 %) = entrenamiento, grupos, packs de iniciación y viaje. Las facturas no van enlazadas a cada venta, así que lo facturado se resta del total del mes y no producto a producto; un importe negativo significa que ese mes se facturó más de esa clase de lo cobrado.")),
+    h("section", { className: "ct-card" },
+      h("div", { className: "ct-h" },
         h("h2", { className: "axis-display" }, `Detalle · ${monthLabel(mesSel)}`),
         h("input", { type: "month", className: "axis-input", style: { width: 160 }, value: mesSel, onChange: (e) => e.target.value && setMesSel(e.target.value) }),
         h("button", { className: "axis-btn ghost", style: { marginLeft: "auto" }, onClick: () => copiar("mes", resumenTexto(mesSel, selFilas)) }, copiado === "mes" ? "✓ Copiado" : "Copiar resumen para la gestoría")),
       h("div", { className: "ct-kpis", style: { marginBottom: 16 } },
         kpi("Total cobrado", eur(selFilas.total), sinEfectivo ? `${selFilas.nCobros} cobros · sin efectivo` : `${selFilas.nCobros} cobros · efectivo ${eur(selFilas.efectivo)}`, "#12211B"),
-        kpi("Con factura", eur(selFilas.conFra), `${selFilas.nFras} facturas · base ${eur(selFilas.base)} + IVA ${eur(selFilas.iva)}`, C_GOOD),
-        kpi("Sin factura", eur(selFilas.sinFra), `${pct(selFilas.sinFra, selFilas.total)} del total`, selFilas.sinFra < -0.005 ? C_BAD : "#D98E2B")),
+        kpi("Con factura", eur(selFilas.conFra), [h("div", { key: "n" }, `${selFilas.nFras} facturas · base ${eur(selFilas.base)} + IVA ${eur(selFilas.iva)}`), ...dosLineas(ivaMes.fraCon, ivaMes.fraSin)], C_GOOD),
+        kpi("Sin factura", eur(selFilas.sinFra), [h("div", { key: "n" }, `${pct(selFilas.sinFra, selFilas.total)} del total`), ...dosLineas(ivaMes.sinCon, ivaMes.sinSin)], selFilas.sinFra < -0.005 ? C_BAD : "#D98E2B")),
       selFilas.lista.length === 0 ? h("div", { className: "ct-empty" }, listo ? "Sin facturas emitidas este mes." : "Entra en la Caja para ver las facturas.") : h("table", { className: "ct-table", style: { borderCollapse: "collapse", width: "100%", minWidth: 640 } },
         h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Fecha"), h("th", { style: { ...th, textAlign: "left" } }, "N.º"), h("th", { style: { ...th, textAlign: "left" } }, "Cliente"), h("th", { style: th }, "Base"), h("th", { style: th }, "IVA"), h("th", { style: th }, "Total"), h("th", { style: th }, ""))),
         h("tbody", null, selFilas.lista.map((f) => h("tr", { key: f.id },
@@ -3848,7 +3911,7 @@ function AxisPanel() {
       var _a, _b;
       return /* @__PURE__ */ React.createElement("td", { key: c, style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 700 } }, eur(((_a = payStats.totals[c]) == null ? void 0 : _a.amt) || 0), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", ((_b = payStats.totals[c]) == null ? void 0 : _b.n) || 0, ")"));
     }), /* @__PURE__ */ React.createElement("td", { style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 800 } }, eur(payStats.grand), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", payStats.n, ")"))))), /* @__PURE__ */ React.createElement("p", { style: { fontSize: 12, color: "#5A6B63", marginBottom: 0 } }, '"Creado por" indica qui\xE9n registr\xF3 el cobro, no necesariamente qui\xE9n dio la sesi\xF3n. La columna "Axis" re\xFAne los pagos creados con la cuenta del centro (Axis Health & Performance) o por el administrador: son ingresos del centro y no se suman a Marc, igual que en el Excel del plan financiero.')));
-  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth, sinTarifas: true }), tab === "tarifas" && React.createElement(CajaIntegrada, { month, setMonth, fijo: "tarifas" }), tab === "kpis" && React.createElement(KpisTab, { payments, sessions, caja, nowMin }), (tab === "conta" || tab === "gastos") && React.createElement(ContabilidadTab, { key: tab, payments, areaDe, caja, vista: tab, irASync: () => setTab("sesiones") }), tab === "gestoria" && React.createElement(GestoriaTab, { payments, caja, irASync: () => setTab("sesiones") }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "equipo" && React.createElement(EquipoSalas, { coaches, setCoaches, rooms, setRooms, caja, equipoEstado, invitarCal, setInvitarCal }));
+  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth, sinTarifas: true }), tab === "tarifas" && React.createElement(CajaIntegrada, { month, setMonth, fijo: "tarifas" }), tab === "kpis" && React.createElement(KpisTab, { payments, sessions, caja, nowMin }), (tab === "conta" || tab === "gastos") && React.createElement(ContabilidadTab, { key: tab, payments, areaDe, caja, vista: tab, irASync: () => setTab("sesiones") }), tab === "gestoria" && React.createElement(GestoriaTab, { payments, areaDe, caja, irASync: () => setTab("sesiones") }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "equipo" && React.createElement(EquipoSalas, { coaches, setCoaches, rooms, setRooms, caja, equipoEstado, invitarCal, setInvitarCal }));
 }
 // ---------- Ajustes › Equipo y salas: personas con su email (se guardan en Supabase) y salas
 const ROLES_EQUIPO = ["Entrenador personal", "Fisioterapeuta", "Nutricionista", "Entrenador personal / Fisio", "Recepción", "Otro"];
