@@ -2142,8 +2142,8 @@ function GestoriaTab({ payments, areaDe, caja, irASync }) {
   const marcarSinCobrar = (id, si) => guardarAjuste("facturas_sin_cobrar", sinCobrar, setSinCobrar, id, si);
   const marcarSinVenta = (id, si) => guardarAjuste("facturas_sin_venta", sinVenta, setSinVenta, id, si);
 
-  // Todo lo cobrado (AimHarder, Caja y pagos externos). Para la gestoría solo cuenta lo cobrado en AimHarder (no los pagos externos ni los cobros apuntados solo en la Caja).
-  const deAim = (p) => !p.ext && !p.soloCaja;
+  // Todo lo cobrado (AimHarder, Caja y pagos externos). Para la gestoría solo cuenta lo cobrado en AimHarder, sin efectivo, sin pagos externos y sin cobros solo de la Caja.
+  const deAim = (p) => !p.ext && !p.soloCaja && p.met !== "efectivo";
   const cobros = useMemo(() => payments.filter((p) => p.st === "fin" && p.amt > 0 && p.d), [payments]);
   // Qué cobros tienen factura, mirando todos (una factura puede ser de otro mes que su venta).
   const pareja = useMemo(() => emparejarFacturas(facturas.filter((f) => !sinVenta[f.id]), cobros, aMano, sinCobrar), [facturas, cobros, aMano, sinCobrar, sinVenta]);
@@ -2251,7 +2251,7 @@ function GestoriaTab({ payments, areaDe, caja, irASync }) {
         kpi("Total hecho", eur(P.hechoTotal), [lin("b", "Base imponible", P.hechoBase), lin("i", "IVA", P.hechoIva)], "#12211B"),
         kpi("Con factura", eur(P.total), [h("div", { key: "n" }, `${P.n} ${P.n === 1 ? "factura" : "facturas"}`), lin("b", "Base imponible", P.base), lin("i", "IVA", P.iva), P.pend > 0 && h("div", { key: "p", style: { color: "#B45309" } }, `Incluye ${eur(P.pend)} de ${P.nPend === 1 ? "una factura" : P.nPend + " facturas"} aún sin cobrar`)], C_GOOD),
         kpi("Sin factura", eur(P.sinTotal), [lin("b", "Base imponible", P.sinBase), lin("i", "IVA", P.sinIva), lin("c", "Con IVA (21 %)", P.sinCon), lin("s", "Exento de IVA", P.sinSin)], "#D98E2B")),
-      h("p", { className: "ct-note" }, `Con factura = todas las facturas emitidas, cobradas o no, porque así las declara la gestoría. Sin factura = lo cobrado (solo lo que figura en AimHarder; no cuentan los pagos externos ni los cobros apuntados solo en la Caja) que no pertenece a ninguna factura. Su IVA es el de cada servicio: fisioterapia, nutrición, psicología y valoración suelta están exentas; el resto lleva el 21 %, ya incluido en el importe cobrado. Total hecho = con factura + sin factura. Las facturas sin cobrar cuentan aquí, pero no en Económico ni en Resultado e IVA, porque ahí solo entra lo cobrado. Cobrado en AimHarder en este periodo: ${eur(P.cobrado)}.`)),
+      h("p", { className: "ct-note" }, `Con factura = todas las facturas emitidas, cobradas o no, porque así las declara la gestoría. Sin factura = lo cobrado (solo lo que figura en AimHarder; no cuenta el efectivo, ni los pagos externos, ni los cobros apuntados solo en la Caja) que no pertenece a ninguna factura. Su IVA es el de cada servicio: fisioterapia, nutrición, psicología y valoración suelta están exentas; el resto lleva el 21 %, ya incluido en el importe cobrado. Total hecho = con factura + sin factura. Las facturas sin cobrar cuentan aquí, pero no en Económico ni en Resultado e IVA, porque ahí solo entra lo cobrado. Cobrado en AimHarder en este periodo: ${eur(P.cobrado)}.`)),
 
     porRevisar.length > 0 && h("section", { className: "ct-card" },
       h("div", { className: "ct-h" }, h("h2", { className: "axis-display" }, "Facturas por revisar"), h("small", null, sueltasAnio.length ? `${sueltasAnio.length} sin emparejar` : "Todo emparejado")),
