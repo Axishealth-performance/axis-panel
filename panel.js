@@ -1760,7 +1760,8 @@ const GRUPOS_NAV = [
   { id: "agenda", label: "Agenda", ico: "agenda", items: [["horario", "Horario"]] },
   { id: "kpis", label: "KPIs", ico: "kpis", items: [["kpis", "KPIs"]] },
   { id: "economico", label: "Econ\xF3mico", ico: "economico", items: [["stats", "Resumen mensual"], ["caja", "Cobros"], ["cajaapp", "Caja"], ["tarifas", "Tarifas"]] },
-  { id: "contabilidad", label: "Contabilidad", ico: "contabilidad", items: [["resumen", "Resumen"], ["conta", "Resultado e IVA"], ["gastos", "Gastos"], ["gestoria", "Facturaci\xF3n"]] },
+  { id: "contabilidad", label: "Contabilidad", ico: "contabilidad", items: [["resumen", "Resumen"], ["conta", "Resultado e IVA"], ["gastos", "Gastos"]] },
+  { id: "gestoria", label: "Gestor\xEDa", ico: "gestoria", items: [["gestoria", "Gestor\xEDa"]] },
   { id: "equipo", label: "Equipo", ico: "equipo", items: [["personas", "Por persona"], ["objetivos", "Objetivos"]] },
   { id: "gestion", label: "Clientes y bonos", ico: "gestion", items: [["gestion", "Gesti\xF3n"]] },
   { id: "ajustes", label: "Ajustes", ico: "ajustes", items: [["sesiones", "Sincronizaci\xF3n"], ["equipo", "Equipo y salas"]] }
@@ -1771,6 +1772,7 @@ const ICONOS_NAV = {
   economico: [["path", { d: "M3 20.5h18M6.5 17V11M11.5 17V6.5M16.5 17v-8" }]],
   kpis: [["path", { d: "M3 17l5.5-6 4 3.5L21 6" }], ["path", { d: "M15 6h6v6" }]],
   contabilidad: [["path", { d: "M6 3h9l4 4v14H6z" }], ["path", { d: "M14.5 3v4.5H19M9 12h7M9 16h7" }]],
+  gestoria: [["rect", { x: 3, y: 7, width: 18, height: 13, rx: 2 }], ["path", { d: "M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 12.5h18" }]],
   equipo: [["circle", { cx: 9, cy: 8, r: 3.5 }], ["path", { d: "M2.5 20a6.5 6.5 0 0 1 13 0" }], ["circle", { cx: 17, cy: 9, r: 2.5 }], ["path", { d: "M16.5 14.6A5 5 0 0 1 21.5 20" }]],
   gestion: [["rect", { x: 5, y: 4, width: 14, height: 17, rx: 2 }], ["rect", { x: 9, y: 2.5, width: 6, height: 3.5, rx: 1 }], ["path", { d: "M9 11h6M9 15h6" }]],
   ajustes: [["path", { d: "M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1" }], ["circle", { cx: 15, cy: 6, r: 2 }], ["circle", { cx: 9, cy: 12, r: 2 }], ["circle", { cx: 17, cy: 18, r: 2 }]]
@@ -2110,6 +2112,44 @@ function emparejarFacturas(facturas, cobros, aMano, sinCobrar = {}) {
 }
 
 // ---------- Facturación para la gestoría: total cobrado cada mes, con factura (Drive › Ingresos) y sin factura
+// Revisión de cobros: lo que puede estar mal apuntado en AimHarder o en la Caja (solo avisa, no cambia cálculos).
+function RevisionCobros({ payments, prefijo, periodo }) {
+  const h = React.createElement;
+  const eur = (v) => eurC(v);
+  const td = { padding: "11px 10px", borderBottom: "1px solid #EDF1EF", fontSize: 14, textAlign: "right", whiteSpace: "nowrap" };
+  const enPeriodo = (p) => (p.d || "").startsWith(prefijo);
+  const hace30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  const grupos = new Map();
+  for (const p of payments) {
+    if (p.st !== "fin" || !(p.amt > 0) || !enPeriodo(p)) continue;
+    const k = [normName(p.cl), normName(p.co), Math.round(p.amt * 100), p.d, p.em || ""].join("|");
+    grupos.set(k, [...grupos.get(k) || [], p]);
+  }
+  const porFecha = (l) => [...l].sort((a, b) => (a.d || "").localeCompare(b.d || "") || String(a.cl).localeCompare(String(b.cl)));
+  const revision = [
+    { k: "cero", t: "Cobros a 0 € en AimHarder sin cobro en la Caja", nota: "Están como cobrados en AimHarder pero sin importe, y ningún cobro de la Caja los cubre: puede que ese dinero no esté apuntado. Si es efectivo, apúntalo en la Caja; si no, pon el importe en AimHarder (o ignóralo si de verdad no se cobra, por ejemplo si lo cobra directamente un colaborador).", lista: payments.filter((p) => !p.ext && !p.soloCaja && !p.caja && p.st === "fin" && !(p.amt > 0) && enPeriodo(p)) },
+    { k: "caja", t: "Cobrados en la Caja que no están en AimHarder", nota: "Solo están en la Caja. Cuando se den de alta en AimHarder, el panel los enlaza solo si coinciden cliente, producto e importe con 3 días de margen.", lista: payments.filter((p) => p.soloCaja && p.st === "fin" && enPeriodo(p)) },
+    { k: "dif", t: "Importe distinto en la Caja y en AimHarder", nota: "El panel usa el importe de la Caja. Corrige el que esté mal.", lista: payments.filter((p) => p.caja && !p.soloCaja && p.amtAh > 0 && Math.abs(p.amtAh - p.amt) > 0.005 && enPeriodo(p)), extra: (p) => ` (AimHarder: ${eur(p.amtAh)})` },
+    { k: "dup", t: "Posibles cobros repetidos", nota: "Mismo cliente, concepto, importe, día de cobro y día de emisión. Puede ser correcto (por ejemplo, varias sesiones sueltas), pero compruébalo en AimHarder.", lista: [...grupos.values()].filter((g) => g.length > 1).flat() },
+    { k: "pen", t: "Pendientes de cobro en AimHarder con más de 30 días", nota: "De cualquier mes. Si ya están cobrados, márcalos como pagados en AimHarder; si no, hay que reclamarlos.", lista: payments.filter((p) => p.st === "pen" && p.amt > 0 && (p.d || "") < hace30) }
+  ].map((x) => ({ ...x, lista: porFecha(x.lista), suma: x.lista.reduce((a, p) => a + (p.amt || 0), 0) }));
+  const nRevision = revision.filter((x) => x.lista.length).length;
+  return (h("section", { className: "ct-card" },
+      h("div", { className: "ct-h" }, h("h2", { className: "axis-display" }, `Revisión de cobros · ${periodo}`), h("small", null, nRevision ? `${nRevision} ${nRevision === 1 ? "cosa" : "cosas"} por mirar` : "Todo en orden")),
+      h("p", { className: "ct-note", style: { marginTop: 0 } }, "Lo que puede estar mal apuntado en AimHarder o en la Caja y hacer que las cifras no cuadren. Solo avisa: no cambia ningún cálculo."),
+      revision.map((x) => h("details", { key: x.k, style: { borderTop: "1px solid #EDF1EF", padding: "10px 0" } },
+        h("summary", { style: { cursor: "pointer", fontSize: 14 } }, h("b", { style: { color: x.lista.length ? "#B45309" : C_GOOD } }, x.lista.length || "✓"), " · ", x.t, x.lista.length ? ` · ${eur(x.suma)}` : ""),
+        x.lista.length === 0 ? h("p", { className: "ct-note" }, "Nada en este periodo.") : h("div", null,
+          h("p", { className: "ct-note" }, x.nota),
+          h("div", { style: { overflowX: "auto" } }, h("table", { className: "ct-table", style: { borderCollapse: "collapse", width: "100%", minWidth: 640 } }, h("tbody", null,
+            x.lista.map((p, i) => h("tr", { key: p.id + "-" + i },
+              h("td", { style: { ...td, textAlign: "left", fontSize: 13 } }, fmtDMY(p.d)),
+              h("td", { style: { ...td, textAlign: "left", fontSize: 13 } }, p.cl || "–"),
+              h("td", { style: { ...td, textAlign: "left", fontSize: 13, whiteSpace: "normal" } }, p.co || p.cat || "", x.extra ? x.extra(p) : ""),
+              h("td", { style: { ...td, fontSize: 13 } }, eur(p.amt || 0)),
+              h("td", { style: { ...td, textAlign: "left", fontSize: 12, color: C_MUTED } }, [origenDe(p), p.met].filter(Boolean).join(" · "))))))))))));
+}
+
 // ---------- Contabilidad › Resumen: todos los conceptos del mes y cómo cuadran entre sí
 // Vendido (lo que se ha apuntado para cobrar), cobrado (lo que ha entrado), pendiente de cobro
 // (lo que falta por entrar) y facturado (las facturas emitidas, cobradas o no) son cosas distintas.
@@ -2161,8 +2201,6 @@ function ResumenTab({ payments, caja, irA }) {
     F.total += t; F.cobradas += hecho;
     if (fx.sinVenta[f.id]) F.noVenta += resto; else if (fx.sinCobrar[f.id]) F.sinCobrar += resto; else F.sinEmp += resto;
   }
-  // 5) Para la gestoría: facturado + lo cobrado por banco en AimHarder que no tiene factura.
-  const sinFactura = suma(cobrosFin.filter((p) => en(p.d) && !p.ext && !p.soloCaja && p.met !== "efectivo" && !pareja.porCobro.has(p.id)));
 
   const td = { padding: "9px 10px", borderBottom: "1px solid #EDF1EF", fontSize: 14, textAlign: "right", whiteSpace: "nowrap" };
   const kpi = (t, v, nota, c) => h("div", { key: t, className: "ct-kpi", style: { "--k": c } }, h("div", { className: "t" }, t), h("div", { className: "v", style: { color: c } }, v), h("div", { className: "n" }, nota));
@@ -2178,9 +2216,9 @@ function ResumenTab({ payments, caja, irA }) {
     ["Vendido", "Lo que se ha apuntado para cobrar en el mes (AimHarder, Caja y pagos externos), por la fecha en que se emite el pago, esté cobrado o no.", "Este resumen. En Equipo (Por persona y Objetivos), «Vendido» y «Ventas» son lo cobrado en el mes más lo pendiente apuntado en el mes."],
     ["Cobrado", "El dinero que ha entrado en el mes, por la fecha de cobro: por banco (transferencia, tarjeta, domiciliación) o en efectivo. Puede ser de ventas de meses anteriores.", "KPIs, Económico, Resultado e IVA"],
     ["Pendiente de cobro", "Pagos apuntados que aún no se han cobrado. No es dinero que haya entrado.", "Económico y KPIs (los apuntados en ese mes), Facturación › Revisión de cobros (los de más de 30 días)"],
-    ["Facturado", "Las facturas emitidas (documento fiscal), cobradas o no. Una factura sin cobrar sigue estando facturada.", "Contabilidad › Facturación"],
-    ["Sin factura", "Lo cobrado por banco en AimHarder que no está en ninguna factura. Sin efectivo.", "Contabilidad › Facturación"],
-    ["Total hecho (gestoría)", "Facturado + sin factura. Es lo que se le pasa a la gestoría; no tiene por qué coincidir con lo cobrado.", "Contabilidad › Facturación"]
+    ["Facturado", "Las facturas emitidas (documento fiscal), cobradas o no. Una factura sin cobrar sigue estando facturada.", "Gestoría y este resumen"],
+    ["Sin factura", "Lo cobrado por banco en AimHarder que no está en ninguna factura. Sin efectivo.", "Solo en Gestoría"],
+    ["Total hecho (gestoría)", "Facturado + sin factura. Es lo que se le pasa a la gestoría; no tiene por qué coincidir con lo cobrado.", "Solo en Gestoría"]
   ];
   return h("div", { className: "ct-page" },
     h("div", { className: "ct-bar" },
@@ -2206,14 +2244,13 @@ function ResumenTab({ payments, caja, irA }) {
         ], "Por la fecha de cobro. Por eso no coincide con lo vendido: se cobra lo de otros meses y queda pendiente lo de este."),
         tabla("Pendiente de cobro hoy", [
           ["De ventas de este mes", vPend], ["De otros meses", pTotal - vPend], ["= Pendiente total", pTotal, true], pViejo > 0 && ["De ello, con más de 30 días", pViejo], pFuturo > 0 && ["De ello, con fecha futura (aún no toca cobrarlo)", pFuturo]
-        ], h("span", null, "No cuenta como cobrado en ningún sitio. ", ir("gestoria", "Ver en Revisión de cobros"))),
+        ], "No cuenta como cobrado en ningún sitio. El detalle de los de más de 30 días está abajo, en Revisión de cobros."),
         listo ? tabla(`Facturas de ${monthLabel(mes)}`, [
           ["Cobradas", F.cobradas], ["Aún sin cobrar", F.sinCobrar], F.noVenta > 0.005 && ["No son una venta", F.noVenta], F.sinEmp > 0.005 && ["Sin emparejar con su cobro", F.sinEmp], ["= Facturado", F.total, true]
         ], "Por la fecha de la factura. Las sin cobrar cuentan como facturado, pero no como cobrado.")
           : tabla(`Facturas de ${monthLabel(mes)}`, [["Entra con tu usuario en la pestaña «Caja» para verlas", ""]]),
-        listo && tabla(`Para la gestoría · ${monthLabel(mes)}`, [
-          ["Facturado", F.total], ["+ Sin factura (cobrado por banco, sin efectivo)", sinFactura], ["= Total hecho", F.total + sinFactura, true]
-        ], h("span", null, "No cuenta el efectivo. El detalle con IVA está en Facturación. ", ir("gestoria", "Ir a Facturación"))))),
+        h("p", { className: "ct-note", style: { flexBasis: "100%", margin: 0 } }, "Lo que se le pasa a la gestoría (con y sin factura, IVA y total hecho) está aparte, en el apartado «Gestoría», y no cambia ninguna de estas cifras. ", ir("gestoria", "Ir a Gestoría")))),
+    h(RevisionCobros, { payments, prefijo: mes, periodo: monthLabel(mes) }),
     h("section", { className: "ct-card" },
       h("div", { className: "ct-h" }, h("h2", { className: "axis-display" }, "Qué significa cada cosa")),
       h("table", { className: "ct-table", style: { borderCollapse: "collapse", width: "100%" } }, h("tbody", null,
@@ -2326,24 +2363,6 @@ function GestoriaTab({ payments, areaDe, caja, irASync }) {
   const porRevisar = facturas.filter((f) => f.fecha.startsWith(anio) && (pareja.sueltas.has(f.id) || aMano[f.id] || sinCobrar[f.id] || sinVenta[f.id]));
   const sueltasAnio = porRevisar.filter((f) => pareja.sueltas.has(f.id) && !sinCobrar[f.id] && !sinVenta[f.id]);
 
-  // Revisión de cobros: lo que puede estar mal apuntado en AimHarder o en la Caja (solo avisa, no cambia cálculos).
-  const enPeriodo = (p) => (p.d || "").startsWith(prefijo);
-  const hace30 = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
-  const grupos = new Map();
-  for (const p of payments) {
-    if (p.st !== "fin" || !(p.amt > 0) || !enPeriodo(p)) continue;
-    const k = [normName(p.cl), normName(p.co), Math.round(p.amt * 100), p.d, p.em || ""].join("|");
-    grupos.set(k, [...grupos.get(k) || [], p]);
-  }
-  const porFecha = (l) => [...l].sort((a, b) => (a.d || "").localeCompare(b.d || "") || String(a.cl).localeCompare(String(b.cl)));
-  const revision = [
-    { k: "cero", t: "Cobros a 0 € en AimHarder sin cobro en la Caja", nota: "Están como cobrados en AimHarder pero sin importe, y ningún cobro de la Caja los cubre: puede que ese dinero no esté apuntado. Si es efectivo, apúntalo en la Caja; si no, pon el importe en AimHarder (o ignóralo si de verdad no se cobra, por ejemplo si lo cobra directamente un colaborador).", lista: payments.filter((p) => !p.ext && !p.soloCaja && !p.caja && p.st === "fin" && !(p.amt > 0) && enPeriodo(p)) },
-    { k: "caja", t: "Cobrados en la Caja que no están en AimHarder", nota: "Solo están en la Caja. Cuando se den de alta en AimHarder, el panel los enlaza solo si coinciden cliente, producto e importe con 3 días de margen.", lista: payments.filter((p) => p.soloCaja && p.st === "fin" && enPeriodo(p)) },
-    { k: "dif", t: "Importe distinto en la Caja y en AimHarder", nota: "El panel usa el importe de la Caja. Corrige el que esté mal.", lista: payments.filter((p) => p.caja && !p.soloCaja && p.amtAh > 0 && Math.abs(p.amtAh - p.amt) > 0.005 && enPeriodo(p)), extra: (p) => ` (AimHarder: ${eur(p.amtAh)})` },
-    { k: "dup", t: "Posibles cobros repetidos", nota: "Mismo cliente, concepto, importe, día de cobro y día de emisión. Puede ser correcto (por ejemplo, varias sesiones sueltas), pero compruébalo en AimHarder.", lista: [...grupos.values()].filter((g) => g.length > 1).flat() },
-    { k: "pen", t: "Pendientes de cobro en AimHarder con más de 30 días", nota: "De cualquier mes. Si ya están cobrados, márcalos como pagados en AimHarder; si no, hay que reclamarlos.", lista: payments.filter((p) => p.st === "pen" && p.amt > 0 && (p.d || "") < hace30) }
-  ].map((x) => ({ ...x, lista: porFecha(x.lista), suma: x.lista.reduce((a, p) => a + (p.amt || 0), 0) }));
-  const nRevision = revision.filter((x) => x.lista.length).length;
 
   // Ventas del mes elegido por producto (el filtro «Sin efectivo» solo afecta a esta tabla).
   const productos = (() => {
@@ -2420,21 +2439,6 @@ function GestoriaTab({ payments, areaDe, caja, irASync }) {
           h("tr", { key: t }, h("td", { style: { ...td, textAlign: "left", fontWeight: fuerte ? 800 : 400 } }, t), h("td", { style: { ...td, fontWeight: fuerte ? 800 : 400 } }, eur(v)))))),
       P.n > 0 && h("p", { className: "ct-note" }, `Las facturas del periodo (${eur(P.total)}) se cobraron así: ` + [[P.fBancoMismo, "por banco en este periodo"], [P.fBancoOtro, "por banco en otros meses"], [P.fOtros, "en efectivo, Caja o pago externo"], [P.fSinCobrar, "aún sin cobrar"], [P.fNoVenta, "no son una venta"], [P.fSinEmp, "sin emparejar con ningún cobro"]].filter(([v]) => Math.abs(v) > 0.005).map(([v, t]) => `${eur(v)} ${t}`).join(" · ") + ". Por eso el total hecho no tiene por qué coincidir con lo cobrado: lo suben las facturas cobradas en otro mes, en efectivo o aún sin cobrar, y lo bajan los cobros de este periodo que son de facturas de otros meses."),
       h("p", { className: "ct-note" }, `Con factura = todas las facturas emitidas, cobradas o no, porque así las declara la gestoría. Sin factura = lo cobrado (solo lo que figura en AimHarder; no cuenta el efectivo, ni los pagos externos, ni los cobros apuntados solo en la Caja) que no pertenece a ninguna factura. Su IVA es el de cada servicio: fisioterapia, nutrición, psicología y valoración suelta están exentas; el resto lleva el 21 %, ya incluido en el importe cobrado. Total hecho = con factura + sin factura. Las facturas sin cobrar cuentan aquí, pero no en Económico ni en Resultado e IVA, porque ahí solo entra lo cobrado. Cobrado en AimHarder en este periodo: ${eur(P.cobrado)}.`)),
-
-    h("section", { className: "ct-card" },
-      h("div", { className: "ct-h" }, h("h2", { className: "axis-display" }, `Revisión de cobros · ${periodo}`), h("small", null, nRevision ? `${nRevision} ${nRevision === 1 ? "cosa" : "cosas"} por mirar` : "Todo en orden")),
-      h("p", { className: "ct-note", style: { marginTop: 0 } }, "Lo que puede estar mal apuntado en AimHarder o en la Caja y hacer que las cifras no cuadren. Solo avisa: no cambia ningún cálculo."),
-      revision.map((x) => h("details", { key: x.k, style: { borderTop: "1px solid #EDF1EF", padding: "10px 0" } },
-        h("summary", { style: { cursor: "pointer", fontSize: 14 } }, h("b", { style: { color: x.lista.length ? "#B45309" : C_GOOD } }, x.lista.length || "✓"), " · ", x.t, x.lista.length ? ` · ${eur(x.suma)}` : ""),
-        x.lista.length === 0 ? h("p", { className: "ct-note" }, "Nada en este periodo.") : h("div", null,
-          h("p", { className: "ct-note" }, x.nota),
-          h("div", { style: { overflowX: "auto" } }, h("table", { className: "ct-table", style: { borderCollapse: "collapse", width: "100%", minWidth: 640 } }, h("tbody", null,
-            x.lista.map((p, i) => h("tr", { key: p.id + "-" + i },
-              h("td", { style: { ...td, textAlign: "left", fontSize: 13 } }, fmtDMY(p.d)),
-              h("td", { style: { ...td, textAlign: "left", fontSize: 13 } }, p.cl || "–"),
-              h("td", { style: { ...td, textAlign: "left", fontSize: 13, whiteSpace: "normal" } }, p.co || p.cat || "", x.extra ? x.extra(p) : ""),
-              h("td", { style: { ...td, fontSize: 13 } }, eur(p.amt || 0)),
-              h("td", { style: { ...td, textAlign: "left", fontSize: 12, color: C_MUTED } }, [origenDe(p), p.met].filter(Boolean).join(" · "))))))))))),
 
     porRevisar.length > 0 && h("section", { className: "ct-card" },
       h("div", { className: "ct-h" }, h("h2", { className: "axis-display" }, "Facturas por revisar"), h("small", null, sueltasAnio.length ? `${sueltasAnio.length} sin emparejar` : "Todo emparejado")),
