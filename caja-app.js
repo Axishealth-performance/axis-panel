@@ -14,6 +14,8 @@
   const INK = "#12211B", MUTED = "#5A6B63", LINE = "#DDE4E0", SOFT = "#EDF1EF", BAD = "#9B1C1C", WARN = "#B45309", GOOD = "#1F3A2A";
   const h = React.createElement;
   const { useState, useEffect, useMemo, useRef, useCallback } = React;
+  // Importe escrito a mano: acepta «1.234,56», «1234,56» y «1234.56» (NaN si no es un número).
+  const numES = (v) => { let t = String(v == null ? "" : v).replace(/[\s€]/g, ""); if (t.includes(",")) t = t.replace(/\./g, "").replace(",", "."); else if (/^-?\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, ""); return /^-?\d+(\.\d+)?$/.test(t) ? Number(t) : NaN; };
 
   let sb = null;
   try {
@@ -53,7 +55,7 @@
   //   generico = bono de EP "sin especificar" que también puede cubrir fisioterapia.
   const SERVICIOS = ["Entrenamiento personal", "Fisioterapia", "Nutrición", "Performance Group", "Valoración inicial", "Online", "Viaje"];
   const FAM_CORTA = { "Entrenamiento personal": "EP", "Fisioterapia": "Fisio", "Nutrición": "Nutri", "Performance Group": "Performance Group", "Valoración inicial": "Valoración inicial", "Online": "Online", "Viaje": "Viaje" };
-  const numLinea = (v) => { const x = parseFloat(String(v == null ? "" : v).replace(",", ".")); return Number.isFinite(x) ? x : 0; };
+  const numLinea = (v) => { const x = numES(v); return Number.isFinite(x) ? x : 0; };
   const limpiarServicios = (ls) => (ls || []).map((l) => ({ fam: l.fam, n: numLinea(l.n), valor: numLinea(l.valor) > 0 ? numLinea(l.valor) : null, generico: !!l.generico && l.fam === "Entrenamiento personal" })).filter((l) => l.fam && l.n > 0);
   const copiarServicios = (ls) => (Array.isArray(ls) ? ls.map((l) => ({ fam: l.fam, n: l.n, valor: l.valor == null ? "" : String(l.valor).replace(".", ","), generico: !!l.generico })) : []);
   const resumenServicios = (ls) => { const l = limpiarServicios(ls); return l.length ? l.map((x) => `${x.n} ${FAM_CORTA[x.fam] || x.fam}`).join(" + ") : "Sin sesiones"; };
@@ -365,7 +367,7 @@
   function PagosCaja({ caja, month, setMonth }) {
     const { f, setF, editId, setEditId, msg, busy, ejecutar, guardar } = useFormulario(vacio, caja.api.guardarPago, "Cobro registrado.", "Cambios guardados.");
     const [verSesiones, setVerSesiones] = useState(false);
-    const importe = parseFloat(String(f.importe).replace(",", "."));
+    const importe = numES(f.importe);
     const valido = f.fecha && f.cliente_nombre.trim() && f.concepto.trim() && Number.isFinite(importe) && importe > 0;
     const tarifa = caja.conceptos.find((k) => k.nombre_norm === normName(f.concepto));
     const conceptoNuevo = f.concepto.trim() && !tarifa;
@@ -501,7 +503,7 @@
     const { f, setF, editId, setEditId, msg, busy, ejecutar, guardar } = useFormulario(vacioGasto, caja.api.guardarGasto, "Gasto registrado.", "Cambios guardados.");
     const [fCat, setFCat] = useState("");
     const [fTexto, setFTexto] = useState("");
-    const importe = parseFloat(String(f.importe).replace(",", "."));
+    const importe = numES(f.importe);
     const valido = f.fecha && f.concepto.trim() && Number.isFinite(importe) && importe > 0;
     const cargarEnForm = (g, duplicar) => {
       setEditId(duplicar ? null : g.id);
@@ -655,7 +657,7 @@
     const tarjeta = (titulo, valor, color, sub) => h("div", { style: { ...box, padding: 12, minWidth: 150, flex: "1 1 150px" } },
       h("div", { style: { fontSize: 12, color: MUTED } }, titulo), h("div", { className: "axis-display", style: { fontSize: 26, fontWeight: 700, color: color || INK } }, valor), sub && h("div", { style: { fontSize: 11, color: MUTED } }, sub));
     const guardarCfg = async () => {
-      const cents = Math.round((parseFloat(String(cfg.efectivo).replace(",", ".")) || 0) * 100);
+      const cents = Math.round((numES(cfg.efectivo) || 0) * 100);
       try { await caja.api.guardarConfig({ efectivo: cents, fecha: cfg.fecha }); setMsg("Efectivo inicial guardado."); } catch (e) { setMsg("No se ha guardado: " + (e.message || e)); }
     };
     const exportar = () => descargarCSV(`balance-caja-${anio}.csv`, [

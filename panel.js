@@ -172,7 +172,7 @@ function PagosExternosCard({ payments, setPayments, syncKey, serverUrl, month })
       setBusy(false);
     }
   }
-  const importe = parseFloat(String(f.amount).replace(",", "."));
+  const importe = (importeACents(f.amount) ?? NaN) / 100;
   const valido = f.concept.trim() && f.date && Number.isFinite(importe);
   async function anadir() {
     if (!valido) return;
@@ -1795,6 +1795,8 @@ function TodosLosCobros({ payments, areaDe, month, creditos }) {
   };
   const [desde, setDesde] = useState(`${month}-01`);
   const [hasta, setHasta] = useState(finDeMes(month));
+  // Si cambia el mes elegido arriba, el rango de fechas lo sigue.
+  useEffect(() => { setDesde(`${month}-01`); setHasta(finDeMes(month)); }, [month]);
   const [persona, setPersona] = useState("");
   const [area, setArea] = useState("");
   const [producto, setProducto] = useState("");
@@ -2398,7 +2400,7 @@ function GestoriaTab({ payments, areaDe, caja, irASync }) {
   const csv = () => {
     const q = (x) => '"' + String(x == null ? "" : x).replace(/"/g, '""') + '"';
     const num = (v) => String(Math.round(v * 100) / 100).replace(".", ",");
-    const filasCsv = [["Fecha", "N.º factura", "Cliente", "Base", "IVA", "Total", "Cobrada", "Enlace"], ...facturas.filter((f) => f.fecha.startsWith(anio)).map((f) => [f.fecha, f.numero, f.cliente, num(f.base_cents / 100), num(f.iva_cents / 100), num(f.total_cents / 100), pendiente(f) ? "No" : "Sí", f.archivo_url])];
+    const filasCsv = [["Fecha", "N.º factura", "Cliente", "Base", "IVA", "Total", "Cobrada", "Enlace"], ...facturas.filter((f) => f.fecha.startsWith(anio)).map((f) => [f.fecha, f.numero, f.cliente, num(f.base_cents / 100), num(f.iva_cents / 100), num(f.total_cents / 100), sinVenta[f.id] ? "No es una venta" : pendiente(f) ? (porFactura.get(f.id) ? "En parte" : "No") : pareja.sueltas.has(f.id) ? "Sin comprobar" : "Sí", f.archivo_url])];
     const resumen = [[], ["Mes", "Con factura (total)", "Con factura (base)", "Con factura (IVA)", "Sin factura (total)", "Sin factura (base)", "Sin factura (IVA)", "Total hecho", "Base total", "IVA total"], ...filas.filter((f) => f.n || f.nSin).map((f) => [f.nombre + " " + anio, ...[f.total, f.base, f.iva, f.sinTotal, f.sinBase, f.sinIva, f.hechoTotal, f.hechoBase, f.hechoIva].map(num)])];
     const texto = "﻿" + [...filasCsv, ...resumen].map((r) => r.map(q).join(";")).join("\r\n");
     const a = document.createElement("a");
@@ -2759,7 +2761,8 @@ function SaldoBanco({ payments, gastos, caja, box }) {
     return () => { vivo = false; };
   }, []);
 
-  const cuenta = (fecha) => punto && fecha && fecha >= punto.fecha && fecha <= hoy;
+  // El saldo apuntado ya incluye los movimientos de ese día: se cuenta desde el día siguiente.
+  const cuenta = (fecha) => punto && fecha && fecha > punto.fecha && fecha <= hoy;
   let entradas = 0, salidas = 0;
   for (const p of payments) if (p.st === "fin" && p.met !== "efectivo" && cuenta(p.d)) entradas += Math.round(p.amt * 100);
   for (const g of gastos) if (g.forma_pago !== "efectivo" && g.forma_pago !== "socios" && cuenta(g.fecha)) salidas += g.total_cents;
@@ -2793,7 +2796,7 @@ function SaldoBanco({ payments, gastos, caja, box }) {
       : punto === null ? "Apunta abajo cuánto había en el banco y en qué fecha." : "Leyendo…"),
     caja.rol === "admin" && h("details", { style: { marginTop: 12 } },
       h("summary", { style: { cursor: "pointer", fontWeight: 600, fontSize: 14 } }, "Saldo inicial del banco"),
-      h("p", { style: { margin: "10px 0", fontSize: 13, color: C_MUTED } }, "Cuánto había en el banco en una fecha concreta. Desde ese día (incluido) se suman los cobros y se restan los gastos pagados desde el banco (no los de efectivo ni los pagados por un socio); lo anterior se ignora."),
+      h("p", { style: { margin: "10px 0", fontSize: 13, color: C_MUTED } }, "Cuánto había en el banco al final de un día concreto. Desde el día siguiente se suman los cobros y se restan los gastos pagados desde el banco (no los de efectivo ni los pagados por un socio); lo anterior se ignora."),
       h("form", { onSubmit: guardar, style: { display: "flex", gap: 10, flexWrap: "wrap", alignItems: "flex-end" } },
         h("label", { style: lbl }, "Saldo en el banco (€)", h("input", { className: "axis-input", inputMode: "decimal", value: form.imp, onChange: (e) => setForm({ ...form, imp: e.target.value }) })),
         h("label", { style: lbl }, "En la fecha", h("input", { type: "date", className: "axis-input", value: form.fecha, max: hoy, onChange: (e) => setForm({ ...form, fecha: e.target.value }) })),
@@ -2872,7 +2875,9 @@ function ContabilidadTab({ payments, areaDe, caja, vista, irASync }) {
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const enviar = async (ev) => {
     ev.preventDefault();
-    const total = parseFloat(String(form.total).replace(",", "."));
+    // Acepta «1.234,56», «1234,56» y «1234.56».
+    const cents = importeACents(form.total);
+    const total = cents == null ? NaN : cents / 100;
     if (!form.concepto.trim() || !(total > 0)) {
       setMsg({ ok: false, t: "Pon un concepto y un importe mayor que 0." });
       return;
@@ -3030,7 +3035,7 @@ function ContabilidadTab({ payments, areaDe, caja, vista, irASync }) {
           h("label", { style: lbl }, "Enlace a la factura (Drive)", h("input", { className: "axis-input", type: "url", value: form.archivo_url, onChange: set("archivo_url"), placeholder: "https://drive.google.com/…" })),
           h("label", { style: lbl }, "Notas", h("input", { className: "axis-input", value: form.notas, onChange: set("notas") }))),
         (() => {
-          const t = parseFloat(String(form.total).replace(",", "."));
+          const t = (importeACents(form.total) ?? NaN) / 100;
           if (!(t > 0)) return null;
           const b = t / (1 + (Number(form.iva) || 0) / 100);
           return h("p", { style: { margin: 0, fontSize: 13, color: C_MUTED } }, "Base ", h("b", null, eurC(b)), " + IVA ", h("b", null, eurC(t - b)), " = ", h("b", null, eurC(t)));
@@ -3095,15 +3100,15 @@ function GestionTab({ payments, sessions, coaches, nowMin }) {
     "",
     ...pagos.flatMap((x) => [
       `*${P(x.k).short}: ${eur2(x.r.aPagar)}*`,
-      `• 💶 En efectivo (sin factura): ${eur2(x.r.efectivoIva)}`,
-      `• 🏦 Por banco: ${eur2(x.r.bancoNeto)}` + (x.r.bancoIrpf ? ` (factura ${eur2(x.r.bancoFactura)} − IRPF ${eur2(x.r.bancoIrpf)})` : ""),
+      `• En efectivo (sin factura): ${eur2(x.r.efectivoIva)}`,
+      `• Por banco: ${eur2(x.r.bancoNeto)}` + (x.r.bancoIrpf ? ` (factura ${eur2(x.r.bancoFactura)} − IRPF ${eur2(x.r.bancoIrpf)})` : ""),
       `• Sesiones de ${nombreMes} ya cobradas: ${eur2(x.r.totalMes)}${PAGO_COACH[x.k].sinIva ? "" : " (sin IVA)"}`,
       ...(x.r.totalAtras ? [`• De meses anteriores cobradas en ${nombreMes}: ${eur2(x.r.totalAtras)}${PAGO_COACH[x.k].sinIva ? "" : " (sin IVA)"}`] : []),
       ...(x.r.pendientes.length ? [`• Pendiente de cobro (aún no se paga): ${x.r.pendientes.length} sesiones · ${eur2(x.pend)}`] : []),
       ""
     ]),
     `*Total a pagar: ${eur2(totalPagar)}*`,
-    `💶 En efectivo: ${eur2(pagos.reduce((a, x) => a + x.r.efectivoIva, 0))} · 🏦 Por banco: ${eur2(pagos.reduce((a, x) => a + x.r.bancoNeto, 0))}`,
+    `En efectivo: ${eur2(pagos.reduce((a, x) => a + x.r.efectivoIva, 0))} · Por banco: ${eur2(pagos.reduce((a, x) => a + x.r.bancoNeto, 0))}`,
     "_El efectivo es el importe completo, sin factura ni IRPF. Una sesión se paga cuando el cliente la ha pagado y el entrenador la ha dado._"
   ].join("\n");
 
