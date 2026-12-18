@@ -2481,7 +2481,7 @@ function GestoriaTab({ payments, areaDe, caja, irASync }) {
         h("small", null, "Solo AimHarder, sin efectivo"),
         h("small", null, "Pulsa un producto para ver cada venta")),
       productos.length === 0 ? h("div", { className: "ct-empty" }, "No hay ventas cobradas este mes.") : h("div", { style: { overflowX: "auto" } }, h("table", { className: "ct-table", style: { borderCollapse: "collapse", width: "100%", minWidth: 760 } },
-        h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Producto"), h("th", { style: th }, "Ventas"), h("th", { style: th }, "Vendido"), h("th", { style: th }, "Con factura"), h("th", { style: th }, "Sin factura · exento"), h("th", { style: th }, "Sin factura · con IVA"), h("th", { style: th }, "de ello IVA"))),
+        h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Producto"), h("th", { style: th }, "Ventas"), h("th", { style: th }, "Cobrado"), h("th", { style: th }, "Con factura"), h("th", { style: th }, "Sin factura · exento"), h("th", { style: th }, "Sin factura · con IVA"), h("th", { style: th }, "de ello IVA"))),
         h("tbody", null, productos.flatMap((g) => {
           const sin = g.total - g.con;
           return [
