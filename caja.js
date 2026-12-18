@@ -55,7 +55,9 @@
         pareja.set(c.id, porId.get(String(c.aimharder_pago_id)));
       }
     }
-    const sueltos = lista.filter((c) => !pareja.has(c.id) && !c.sin_aimharder && !c.aimharder_pago_id).sort((a, b) => a.fecha.localeCompare(b.fecha));
+    // Los marcados «sin AimHarder» también se emparejan si después aparece en AimHarder el mismo cobro
+    // (mismo cliente y producto, mismo importe y como mucho 3 días de diferencia): así no cuentan dos veces.
+    const sueltos = lista.filter((c) => !pareja.has(c.id) && !c.aimharder_pago_id).sort((a, b) => a.fecha.localeCompare(b.fecha));
     for (const c of sueltos) {
       const cli = claveNombre(c.cliente_nombre), prod = claveProducto(c.concepto);
       let mejor = null, mejorD = Infinity;
@@ -63,6 +65,7 @@
         // Solo los cobros en efectivo de AimHarder (los que se apuntaban a 0 €): un pago con tarjeta o transferencia nunca es de la Caja.
         if (p.met !== "efectivo" || usados.has(String(p.id)) || claveNombre(p.cl) !== cli || claveProducto(p.co) !== prod) continue;
         const d = Math.min(diasEntre(p.d, c.fecha), p.em ? diasEntre(p.em, c.fecha) : Infinity);
+        if (c.sin_aimharder && (Math.round(p.amt * 100) !== c.importe_cents || d > 3)) continue;
         if (d <= TOLERANCIA_DIAS && d < mejorD) { mejor = p; mejorD = d; }
       }
       if (mejor) { usados.add(String(mejor.id)); pareja.set(c.id, mejor); }
@@ -72,7 +75,7 @@
       const c = cajaDePago.get(String(p.id));
       if (!c) return p;
       const cobrado = c.estado === "cobrado";
-      return { ...p, amt: c.importe_cents / 100, d: c.fecha, st: cobrado ? "fin" : "pen", met: cobrado ? c.forma_pago : "", ...(c.vendedor ? { cr: c.vendedor, c: creatorId(c.vendedor) } : {}), caja: c.id };
+      return { ...p, amtAh: p.amt, amt: c.importe_cents / 100, d: c.fecha, st: cobrado ? "fin" : "pen", met: cobrado ? c.forma_pago : "", ...(c.vendedor ? { cr: c.vendedor, c: creatorId(c.vendedor) } : {}), caja: c.id };
     });
     const sinPareja = [];
     for (const c of lista) {
