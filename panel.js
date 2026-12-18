@@ -2063,8 +2063,10 @@ function emparejarFacturas(facturas, cobros, aMano, sinCobrar = {}) {
   const porCobro = new Map(), sueltas = new Map(), hechas = new Set();
   const cent = (v) => Math.round(v * 100);
   const dias = (p, f) => Math.abs(new Date(p.d) - new Date(f.fecha)) / 864e5;
+  // Una factura marcada «sin cobrar» solo puede cobrarse con pagos posteriores a su emisi\xF3n (no con los de hace meses).
+  const antes = (f) => new Date(new Date(f.fecha).getTime() - 7 * 864e5).toISOString().slice(0, 10);
   const candidatos = (f, plazo) => cobros
-    .filter((p) => !porCobro.has(p.id) && (aMano[f.id] ? normName(p.cl) === normName(aMano[f.id]) || mismoCliente(aMano[f.id], p.cl) : mismoCliente(f.cliente, p.cl) && dias(p, f) <= plazo))
+    .filter((p) => !porCobro.has(p.id) && !(sinCobrar[f.id] && p.d < antes(f)) && (aMano[f.id] ? normName(p.cl) === normName(aMano[f.id]) || mismoCliente(aMano[f.id], p.cl) : mismoCliente(f.cliente, p.cl) && dias(p, f) <= plazo))
     .sort((a, b) => dias(a, f) - dias(b, f));
   const casar = (f, lista) => { for (const p of lista) porCobro.set(p.id, f); hechas.add(f.id); };
   const plazo = (f) => aMano[f.id] ? Infinity : 90;
