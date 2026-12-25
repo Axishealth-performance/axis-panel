@@ -1167,7 +1167,7 @@ const PAGO_COACH = {
     // Valoración con dos entrenadores a la vez (otro coach con una valoración
     // que se solapa en el tiempo): 50 % en lugar del 60 %.
     valoracionCompartida: 0.5,
-    axisClub: [{ max: 2, eur: 15, label: "0-2 personas" }, { max: 4, eur: 20, label: "3-4 personas" }, { max: Infinity, eur: 30, label: "5-6 personas" }]
+    axisClub: [{ max: 0, eur: 0, label: "0 personas" }, { max: 2, eur: 15, label: "1-2 personas" }, { max: 4, eur: 20, label: "3-4 personas" }, { max: Infinity, eur: 30, label: "5-6 personas" }]
   }
 };
 const SES_PAGO = SES_VALORADAS;
