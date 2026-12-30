@@ -1,4 +1,4 @@
-/* PDF de la valoración para el cliente, con el aspecto del panel.
+/* PDF de la valoración para el cliente, con la luz verde de AXIS y la letra del panel.
  *
  * Las páginas se dibujan una sola vez, en SVG: es lo que se ve en pantalla y lo que se convierte en
  * PDF (con letra de verdad, no una foto). Los datos vienen de paraCliente() en valoraciones-motor.js.
@@ -7,15 +7,16 @@
  */
 (function () {
   "use strict";
-  const W = 595, H = 842, M = 32, A = W - 2 * M, PIE = 48;
-  const C = { tinta: "#12211B", tinta2: "#1E3A33", verde: "#2F6F6D", claro: "#7CC4B8", suave: "#E3F0EF", fondo: "#F1F5F3", gris: "#5A6B63", linea: "#E3E9E6", ambar: "#E9A23B", ambarSuave: "#FDF0DC", ambarTexto: "#7A4F00", blanco: "#FFFFFF" };
-  const LETRAS = { r: ["Barlow", 400, "Barlow-Regular"], m: ["Barlow", 500, "Barlow-Medium"], s: ["Barlow", 600, "Barlow-SemiBold"], b: ["Barlow", 700, "Barlow-Bold"], c: ["Barlow Condensed", 700, "BarlowCondensed-Bold"] };
+  const W = 595, H = 842, M = 36, A = W - 2 * M, PIE = 46;
+  const C = { tinta: "#12211B", verde: "#2F6F6D", suave: "#E3F0EF", fondo: "#F1F5F3", gris: "#5A6B63", linea: "#E3E9E6", ambar: "#E9A23B", ambarSuave: "#FDF0DC", ambarTexto: "#7A4F00", blanco: "#FFFFFF" };
+  const LETRAS = { r: ["Barlow", 400, "Barlow-Regular"], m: ["Barlow", 500, "Barlow-Medium"], s: ["Barlow", 600, "Barlow-SemiBold"], b: ["Barlow", 700, "Barlow-Bold"] };
   const LIBS = [
     ["https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js", "sha384-qovJwSBbRDPP5cEjCp8S0UP66wrvnjaa60XMOGzTNanrThcrGfXfnZkvgY8N1KT3"],
     ["https://cdn.jsdelivr.net/npm/svg2pdf.js@2.10.0/dist/svg2pdf.umd.min.js", "sha384-uCkUorHW/3lY1k/+cq68yyQlxSr6/G2ukOrGX4/rYZcOJB1li7krlvT0FMN+2lQL"]
   ];
   const lienzo = document.createElement("canvas").getContext("2d");
-  let logo = "", cargadas = 0, enPdf = false;
+  const fondos = {}, LOGO = [128, 38];
+  let logo = "", cargadas = 0, recortes = 0, enPdf = false;
 
   const limpio = (t) => String(t == null ? "" : t).replace(/\s*[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200D\uFE0F]+/gu, "").replace(/→/g, "›").replace(/[\u0000-\u0008\u000B-\u001F]/g, " ");
   const esc = (t) => limpio(t).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -41,8 +42,6 @@
   const punto = (x, y, r, f, extra) => `<circle cx="${n1(x)}" cy="${n1(y)}" r="${r}" fill="${f}" ${extra || ""}/>`;
   const trazo = (d, color, g) => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${g}" stroke-linecap="round" stroke-linejoin="round"/>`;
   const chip = (x, y, t, f, color, ancla) => { const w = ancho(t, "s", 9.5) + 18; const x0 = ancla === "end" ? x - w : x; return caja(x0, y, w, 19, 9.5, f) + texto(x0 + 9, y + 12.8, t, "s", 9.5, color); };
-  const visto = (x, y, color) => trazo(`M${x - 3.6} ${y + .2} L${x - 1} ${y + 2.8} L${x + 3.8} ${y - 2.8}`, color, 1.7);
-  const arco = (cx, cy, r, a0, a1, color, g) => { const p = (a) => { const t = (a - 90) * Math.PI / 180; return `${n1(cx + r * Math.cos(t))} ${n1(cy + r * Math.sin(t))}`; }; return `<path d="M${p(a0)} A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${p(a1)}" fill="none" stroke="${color}" stroke-width="${g}" stroke-linecap="round"/>`; };
 
   // Muñecos de cada movimiento en 48×48: [cabeza x, cabeza y, [líneas del cuerpo], [líneas de apoyo]]
   const FIG = {
@@ -64,139 +63,149 @@
     const k = t / 48;
     return `<g transform="translate(${n1(x)} ${n1(y)}) scale(${n1(k * 100) / 100})">` + (f[3] || []).map((d) => trazo(d, apoyo, 2.2)).join("") + f[2].map((d) => trazo(d, color, 3.6)).join("") + punto(f[0], f[1], 4.6, color) + "</g>";
   }
-  // Cuerpo de espaldas (izquierda a la izquierda), en 120×250. Los puntos salen de lo observado.
-  const PUNTOS = { ankle: [[46, 226, "Izquierda"], [74, 226, "Derecha"]], unilateral: [[45, 176, "Izquierda"], [75, 176, "Derecha"]], hip: [[60, 122]], flexion: [[47, 150], [73, 150]], overhead: [[35, 56, "Izquierda"], [85, 56, "Derecha"]], extension: [[60, 98]], rotation: [[60, 74]] };
-  const CORTO = { ankle: "Tobillo y pie", unilateral: "Apoyo a una pierna", hip: "Cadera y lumbar", flexion: "Flexión", overhead: "Hombros", extension: "Extensión", rotation: "Giro" };
+  // Dibujo de espaldas (izquierda a la izquierda), en 120×240: media silueta y su reflejo. Los puntos salen de lo observado.
+  const MEDIA = "M59 24 L65.5 25 C65 36 68 39.5 76 42 C84 44 89 48 90.5 56 C92 66 94 76 96.5 86 C99 96 101.5 106 103 118 C105 124 106 130 104 135 C102 138 99 136 98.5 131 C98 126 97 122 96 118 C92 106 89 97 86.5 87 C84.5 78 83 71 81.5 66 C81 78 78 88 77 97 C77 104 81 112 82 122 C83.5 140 81 155 78 170 C80 184 79 198 74.5 216 C75 224 80 230 81 233 C81 236 70 236 68.5 233 C67.5 226 67.5 220 67.5 214 C66 200 65 188 66 174 C65 158 62.5 144 60.8 130 L59 130 Z";
+  const PUNTOS = { ankle: [[49, 217, "Izquierda"], [71, 217, "Derecha"]], unilateral: [[48, 172, "Izquierda"], [72, 172, "Derecha"]], hip: [[60, 120]], flexion: [[49, 146], [71, 146]], overhead: [[37, 53, "Izquierda"], [83, 53, "Derecha"]], extension: [[60, 97]], rotation: [[60, 74]] };
   function cuerpo(x, y, zonas, k) {
-    const s = "#D5E0DB";
-    let d = `<g transform="translate(${n1(x)} ${n1(y)}) scale(${k})">` + punto(60, 18, 13, s) + caja(54, 28, 12, 14, 4, s)
-      + `<path d="M38 44 C46 40 74 40 82 44 C90 47 90 56 87 66 L80 100 C80 108 82 114 83 124 L37 124 C38 114 40 108 40 100 L33 66 C30 56 30 47 38 44 Z" fill="${s}"/>`
-      + trazo("M35 54 L25 88 L20 120", s, 11) + trazo("M85 54 L95 88 L100 120", s, 11)
-      + trazo("M48 124 L45 176 L46 224", s, 17) + trazo("M72 124 L75 176 L74 224", s, 17) + trazo("M45 234 L40 238", s, 10) + trazo("M75 234 L80 238", s, 10);
-    zonas.forEach((z, i) => (PUNTOS[z.key] || []).filter((p) => !p[2] || !z.lados.length || z.lados.includes(p[2])).forEach((p) => { d += punto(p[0], p[1], 13, C.ambar, 'fill-opacity="0.28"') + punto(p[0], p[1], 7.5, C.ambar) + texto(p[0], p[1] + 3.4, String(i + 1), "b", 9.5, C.tinta, "middle"); }));
+    let d = `<g transform="translate(${n1(x)} ${n1(y)}) scale(${k})"><ellipse cx="60" cy="18" rx="10.5" ry="13" fill="#DCEBE3"/><path d="${MEDIA}" fill="#DCEBE3"/><path d="${MEDIA}" transform="translate(120 0) scale(-1 1)" fill="#DCEBE3"/>`;
+    zonas.forEach((z, i) => (PUNTOS[z.key] || []).filter((p) => !p[2] || !z.lados.length || z.lados.includes(p[2])).forEach((p) => { d += punto(p[0], p[1], 9.5, C.blanco) + punto(p[0], p[1], 7.8, C.ambar) + texto(p[0], p[1] + 3.3, String(i + 1), "b", 9.5, C.tinta, "middle"); }));
     return d + "</g>";
+  }
+  // Fondo verde de la portada (o su versión clara) recortado con las esquinas redondeadas. Es un degradado suave: se puede estirar.
+  function luz(cual, x, y, w, h, r) {
+    const src = fondos[cual], caj = `x="${n1(x)}" y="${n1(y)}" width="${n1(w)}" height="${n1(h)}"`;
+    if (!src) return caja(x, y, w, h, r, cual === "claro" ? C.fondo : C.verde);
+    const img = `<image ${caj} preserveAspectRatio="none" href="${src}" xlink:href="${src}"/>`;
+    if (!r) return img;
+    const id = `luz${++recortes}`;
+    return `<clipPath id="${id}"><rect ${caj} rx="${r}" ry="${r}"/></clipPath><g clip-path="url(#${id})">${img}</g>`;
+  }
+  const MESES = "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split(" ");
+  const larga = (f) => { const p = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(f || ""); return p && MESES[p[2] - 1] ? `${+p[1]} de ${MESES[p[2] - 1]} de ${p[3]}` : f || ""; };
+  const veces = (n) => (n === 1 ? "Lo vimos una vez" : `Lo vimos ${n} veces`);
+
+  function portada(d) {
+    const pila = d.nombre.trim().split(/\s+/)[0] || "", fin = "así te mueves hoy";
+    let c = luz("portada", 0, 0, W, H, 0) + (logo ? `<image x="${M}" y="${M}" width="${LOGO[0]}" height="${LOGO[1]}" href="${logo}" xlink:href="${logo}"/>` : "");
+    const aviso = [d.borrador && "Borrador, pendiente de revisar", d.prueba && "Ejemplo con datos inventados"].filter(Boolean);
+    aviso.forEach((t, i) => { c += chip(W - M, M + 8 + i * 28, t, C.ambarSuave, C.ambarTexto, "end"); });
+    // Panel de abajo: con lo que vino la persona y los datos de la cita
+    const datos = [[larga(d.fecha), d.servicio], d.referente && [d.referente, "Tu profesional de referencia"], d.proxima && [larga(d.proxima), "Tu próxima revisión"]].filter(Boolean);
+    const x = 20, w = W - 40, p = 30, aw = w - 2 * p, meta = d.objetivo || "Lo concretamos contigo.";
+    let z = 21, ls = partir(meta, "m", z, aw); if (ls.length > 4) { z = 15; ls = partir(meta, "m", z, aw, 11); }
+    const il = Math.round(z * 1.36), h = 52 + ls.length * il + 82, y = H - 20 - h, cw = aw / datos.length;
+    let t = 58; while (t > 26 && Math.max(ancho(pila + ",", "m", t), ancho(fin, "m", t)) > A - 6) t -= 2;
+    const base = y - 54;
+    c += (pila ? texto(M, base - t * 1.04, pila + ",", "m", t, C.blanco) : "") + texto(M, base, pila ? fin : "Así te mueves hoy", "m", t, C.blanco);
+    c += caja(x, y, w, h, 34, C.blanco) + texto(x + p, y + 37, d.objetivo ? "Viniste con este objetivo" : "Tu objetivo", "r", 12.5, C.gris) + parrafo(x + p, y + 42 + il, ls, "m", z, C.tinta, il);
+    const yd = y + h - 64;
+    datos.forEach(([v, l], i) => { const xd = x + p + i * cw; c += texto(xd, yd + 18, partir(v, "s", 13, cw - 12, 1)[0], "s", 13, C.verde) + texto(xd, yd + 34, partir(l, "r", 10.5, cw - 12, 1)[0], "r", 10.5, C.gris); });
+    return c;
   }
 
   function paginas(d) {
-    const pags = []; let c = "", y = 0;
-    const nueva = () => { if (c) pags.push(c); c = caja(0, 0, W, H, 0, C.fondo); y = 34; if (pags.length) { c += texto(M, y + 6, "Tu valoración", "s", 10, C.gris) + texto(W - M, y + 6, d.nombre, "s", 10, C.gris, "end"); y += 26; } };
-    const cabe = (h) => { if (y + h > H - PIE) nueva(); };
-    const titulo = (t, sigue) => { cabe(26 + (sigue || 0)); y += 8; c += texto(M, y + 14, t, "c", 19, C.tinta); y += 26; };
-    // Camino hasta la revisión: en la primera página si cabe; si no, al final. Nunca sola en una página: la fecha ya sale arriba.
-    let puesto = false;
-    const camino = () => {
-      if (!d.proxima || puesto) return;
-      puesto = true; cabe(78);
-      const x1 = M + 34, x2 = W - M - 34, yl = y + 34;
-      c += caja(M, y, A, 78, 16, C.tinta) + `<path d="M${x1} ${yl} H${x2}" stroke="${C.tinta2}" stroke-width="5" stroke-linecap="round"/>` + punto(x1, yl, 8, C.claro) + punto((x1 + x2) / 2, yl, 5, C.verde) + punto(x2, yl, 8, C.ambar)
-        + texto(x1 - 16, y + 62, `Valoración · ${d.fecha}`, "s", 10.5, C.blanco) + texto((x1 + x2) / 2, y + 62, "Entrenas y ajustamos", "r", 10.5, "#B9CBC2", "middle") + texto(x2 + 16, y + 62, `Revisión · ${d.proxima}`, "s", 10.5, C.blanco, "end");
-      y += 90;
-    };
-    nueva();
+    const pags = [portada(d)], TOPE = H - PIE; let c = "", y = 0;
+    const abrir = () => { c = luz("claro", 0, 0, W, H, 0); y = 46; };
+    const nueva = () => { pags.push(c); abrir(); };
+    const cabe = (h) => { if (y + h > TOPE && y > 46) nueva(); };
+    const titulo = (t, sigue, nota) => { const alto = nota ? 58 : 40; if (y > 46) y += 13; cabe(alto + (sigue || 0)); c += texto(M, y + 20, t, "m", 25, C.tinta) + (nota ? texto(M, y + 40, nota, "r", 12.5, C.gris) : ""); y += alto; };
+    abrir();
 
-    // Cabecera
-    const nMov = d.movimientos.length, nBien = d.movimientos.filter((x) => x.bien).length, nOjo = nMov - nBien;
-    const pila = d.nombre.trim().split(/\s+/)[0] || "";
-    const obj = partir(d.objetivo || "Lo concretamos contigo.", "m", 13.5, nMov ? 330 : A, 5), alto = Math.max(212, 150 + obj.length * 18);
-    c += `<path d="M0 0 H${W} V${alto - 26} Q${W} ${alto} ${W - 26} ${alto} H26 Q0 ${alto} 0 ${alto - 26} Z" fill="${C.tinta}"/>` + punto(W - 40, 20, 130, C.tinta2, 'fill-opacity="0.55"');
-    if (logo) c += `<image x="${M}" y="28" width="104" height="31" href="${logo}" xlink:href="${logo}"/>`;
-    c += texto(W - M, 40, d.fecha, "s", 11, C.blanco, "end") + texto(W - M, 54, d.servicio, "r", 10, "#B9CBC2", "end");
-    c += texto(M, 108, pila ? `${pila}, así te mueves hoy` : "Así te mueves hoy", "c", ancho(`${pila}, así te mueves hoy`, "c", 32) > 340 ? 24 : 32, C.blanco);
-    c += texto(M, 134, "Tu objetivo", "s", 10.5, C.claro) + parrafo(M, 153, obj, "m", 13.5, C.blanco, 18);
-    if (nMov) {
-      const cx = W - M - 58, cy = 136, r = 44, hueco = nBien && nOjo ? 19 : 0;
-      c += punto(cx, cy, r, "none", `stroke="${C.tinta2}" stroke-width="10"`);
-      if (!nOjo || !nBien) c += punto(cx, cy, r, "none", `stroke="${nOjo ? C.ambar : C.claro}" stroke-width="10"`);
-      else { const g = 360 * nBien / nMov; c += arco(cx, cy, r, hueco / 2, g - hueco / 2, C.claro, 10) + arco(cx, cy, r, g + hueco / 2, 360 - hueco / 2, C.ambar, 10); }
-      c += texto(cx, cy + 7, String(nMov), "c", 34, C.blanco, "middle") + texto(cx, cy + 21, nMov === 1 ? "movimiento" : "movimientos", "m", 9, "#B9CBC2", "middle");
-    }
-    y = alto + 14;
-    if (d.prueba || d.borrador) { const t = [d.borrador && "Borrador: tu entrenador todavía lo está revisando", d.prueba && "Caso de prueba, datos inventados"].filter(Boolean).join(" · "); c += chip(M, y, t, C.ambarSuave, C.ambarTexto); y += 29; }
-
-    // Tres cifras
-    const cifras = [];
-    if (nBien) cifras.push([C.claro, String(nBien), nBien === 1 ? "movimiento sin nada concreto que destacar" : "movimientos sin nada concreto que destacar"]);
-    if (nOjo) cifras.push([C.ambar, String(nOjo), nOjo === 1 ? "movimiento en el que nos fijamos" : "movimientos en los que nos fijamos"]);
-    if (d.proxima) cifras.push([C.verde, d.proxima, "próxima revisión" + (d.referente ? ` con ${d.referente}` : "")]);
-    else if (d.referente) cifras.push([C.verde, d.referente, "tu profesional de referencia"]);
-    if (cifras.length) {
-      const w = (A - 10 * (cifras.length - 1)) / cifras.length;
-      cifras.forEach(([col, v, l], i) => { const x = M + i * (w + 10); c += caja(x, y, w, 74, 14, C.blanco, C.linea) + punto(x + 18, y + 24, 4.5, col) + texto(x + 30, y + 31, partir(v, "c", 24, w - 40, 1)[0], "c", 24, C.tinta) + parrafo(x + 14, y + 49, partir(l, "r", 10, w - 26, 2), "r", 10, C.gris, 12.5); });
-      y += 88;
-    }
+    // Mensaje del entrenador, sin caja: es una carta
     if (d.mensaje) {
-      let ls = partir(d.mensaje, "r", 12, A - 36), primero = true;
-      while (ls.length) {
-        cabe(Math.min(ls.length, 3) * 17 + 46);
-        const n = Math.max(1, Math.min(ls.length, Math.floor((H - PIE - y - 44) / 17))), h = n * 17 + (primero ? 44 : 26);
-        c += caja(M, y, A, h, 16, C.suave);
-        if (primero) c += texto(M + 18, y + 24, d.referente ? `${d.referente} te cuenta` : "Lo que te queremos contar", "b", 12, C.tinta);
-        c += parrafo(M + 18, y + (primero ? 44 : 22), ls.slice(0, n), "r", 12, C.tinta, 17);
-        ls = ls.slice(n); primero = false; y += h + 14;
+      let ls = partir(d.mensaje, "r", 15.5, A - 40);
+      titulo(d.referente ? `${d.referente} te cuenta` : "Lo que te queremos contar", 70);
+      while (ls.length) { cabe(Math.min(ls.length, 3) * 23); const n = Math.max(1, Math.min(ls.length, Math.floor((TOPE - y) / 23))); c += parrafo(M, y + 14, ls.slice(0, n), "r", 15.5, C.tinta, 23); ls = ls.slice(n); y += n * 23 + 4; }
+    }
+
+    // Cuerpo con las zonas
+    const zonas = [...d.zonas].sort((a, b) => b.n - a.n);
+    if (zonas.length) {
+      const w1 = 190, x2 = M + w1 + 28, w2 = A - w1 - 28;
+      const filas = zonas.map((z) => { const ls = partir(z.nombre, "m", 13.5, w2 - 34); return { z, ls, h: ls.length * 17 + 40 }; });
+      const suma = filas.reduce((s, f) => s + f.h, 0), h = Math.max(298, suma);
+      titulo("Dónde vamos a fijarnos", h);
+      c += luz("panel", M, y, w1, h, 30) + cuerpo(M + w1 / 2 - 66, y + (h - 278) / 2, zonas, 1.1) + texto(M + w1 / 2, y + h - 13, "Visto de espaldas", "r", 10, "#DCEBE3", "middle");
+      let yy = y + (h - suma) / 2 + 4;
+      filas.forEach(({ z, ls, h: hf }, i) => {
+        c += punto(x2 + 9, yy + 9.5, 9.5, C.ambar) + texto(x2 + 9, yy + 13.4, String(i + 1), "b", 11, C.tinta, "middle") + parrafo(x2 + 30, yy + 14, ls, "m", 13.5, C.tinta, 17);
+        const yp = yy + ls.length * 17 + 11, n = Math.min(z.n, 12);
+        for (let k = 0; k < n; k++) c += caja(x2 + 30 + k * 13, yp - 4, 10, 6, 3, C.verde);
+        c += texto(x2 + 30 + n * 13 + 5, yp + 2.6, veces(z.n), "r", 11, C.gris); yy += hf;
+      });
+      y += h + 10;
+    }
+
+    // Movimientos: primero en los que nos fijamos, con detalle; el resto, juntos
+    const ojo = d.movimientos.filter((m) => !m.bien), bien = d.movimientos.filter((m) => m.bien);
+    if (ojo.length) {
+      const fichas = ojo.map((m) => { const tit = partir(m.nombre, "s", 14.5, A - 128), cosas = m.cosas.concat(m.molesta ? ["Notaste molestias"] : []).map((t) => partir(t, "r", 12.5, A - 128)); const dentro = tit.length * 18 + cosas.reduce((s, l) => s + l.length * 16 + 3, 0); return { m, tit, cosas, dentro, h: Math.max(96, 36 + dentro) }; });
+      titulo(ojo.length === 1 ? "El movimiento en el que nos fijamos" : "Los movimientos en los que nos fijamos", fichas[0].h);
+      fichas.forEach(({ m, tit, cosas, h, dentro }) => {
+        cabe(h); const y0 = y + (h - dentro) / 2;
+        c += caja(M, y, A, h, 26, C.blanco) + luz("panel", M + 12, y + 12, 72, 72, 18) + figura(m.id, M + 21, y + 21, 54, C.blanco, "#A9CFC1") + parrafo(M + 104, y0 + 14, tit, "s", 14.5, C.tinta, 18);
+        let yy = y0 + 20 + tit.length * 18;
+        cosas.forEach((l) => { c += parrafo(M + 104, yy, l, "r", 12.5, C.gris, 16); yy += l.length * 16 + 3; });
+        y += h + 9;
+      });
+    }
+    if (bien.length) {
+      const w = (A - 32) / 3, celdas = bien.map((m) => ({ m, ls: partir(m.nombre, "m", 12, w - 58, 3) })), filas = [];
+      for (let i = 0; i < celdas.length; i += 3) filas.push(celdas.slice(i, i + 3));
+      if (ojo.length) titulo("En el resto, nada concreto que destacar", 84); else titulo(bien.length === 1 ? "El movimiento que hemos mirado" : "Los movimientos que hemos mirado", 84, "No vimos nada concreto que destacar.");
+      while (filas.length) {
+        cabe(84);
+        const n = Math.max(1, Math.min(filas.length, Math.floor((TOPE - y - 24) / 56))), h = 24 + n * 56;
+        c += caja(M, y, A, h, 26, C.blanco);
+        filas.splice(0, n).forEach((f, j) => f.forEach(({ m, ls }, i) => { const x0 = M + 16 + i * w, y0 = y + 12 + j * 56; c += caja(x0, y0 + 6, 44, 44, 14, C.suave) + figura(m.id, x0 + 5, y0 + 11, 34, C.verde, "#9CC4C0") + parrafo(x0 + 54, y0 + 32 - (ls.length - 1) * 7, ls, "m", 12, C.tinta, 14); }));
+        y += h + 9;
       }
     }
 
-    // Cuerpo y barras
-    const zonas = [...d.zonas].sort((a, b) => b.n - a.n);
-    if (zonas.length) {
-      const w1 = 262, w2 = A - w1 - 12;
-      const nombres = zonas.map((z) => partir(z.nombre, "m", 10.5, 104)), h = Math.max(262, 60 + nombres.reduce((s, x) => s + x.length * 13 + 14, 0));
-      cabe(h);
-      c += caja(M, y, w1, h, 18, C.blanco, C.linea) + texto(M + 18, y + 26, "Dónde vamos a fijarnos", "b", 13, C.tinta) + cuerpo(M + 14, y + 42, zonas, .8) + texto(M + 62, y + h - 9, "Visto de espaldas", "r", 8, C.gris, "middle");
-      let yy = y + 54;
-      nombres.forEach((ls, i) => { c += punto(M + 132, yy - 3.5, 7.5, C.ambar) + texto(M + 132, yy - .3, String(i + 1), "b", 9, C.tinta, "middle") + parrafo(M + 146, yy, ls, "m", 10.5, C.tinta, 13); yy += ls.length * 13 + 14; });
-      const x2 = M + w1 + 12, top = Math.max(3, ...zonas.map((z) => z.n)), hb = h - 124, col = (w2 - 28) / zonas.length, wb = Math.min(44, col - 7);
-      c += caja(x2, y, w2, h, 18, C.tinta) + texto(x2 + 18, y + 26, "Lo que hemos observado", "b", 13, C.blanco) + texto(x2 + 18, y + 41, "Veces que lo hemos visto, por zona", "r", 9.5, "#B9CBC2");
-      zonas.forEach((z, i) => { const x = x2 + 14 + i * col + (col - wb) / 2, y0 = y + 56, hh = Math.max(22, hb * z.n / top); c += caja(x, y0, wb, hb, 9, C.tinta2) + caja(x, y0 + hb - hh, wb, hh, 9, i ? C.verde : C.claro) + texto(x + wb / 2, y0 + hb - hh + 15, String(z.n), "b", 11, i ? C.blanco : C.tinta, "middle"); if (zonas.length > 4) c += punto(x + wb / 2, y0 + hb + 14, 8, C.ambar) + texto(x + wb / 2, y0 + hb + 17.3, String(i + 1), "b", 9.5, C.tinta, "middle"); else partir(CORTO[z.key] || z.nombre, "m", 9, col - 4, 3).forEach((t, k) => { c += texto(x + wb / 2, y0 + hb + 14 + k * 10.5, t, "m", 9, "#D9E5DF", "middle"); }); });
-      c += texto(x2 + 18, y + h - 11, "Es un recuento, no una nota ni una medida.", "r", 8.5, "#B9CBC2");
-      y += h + 12;
+    // Plan, sobre el verde de la portada
+    const plan = (d.trabajo.length ? d.trabajo : [d.borrador ? "Lo decidimos contigo cuando terminemos de revisar la valoración." : "Lo concretamos contigo."]).map((t) => { const ls = partir(t, "m", 16, A - 60); return { ls, h: ls.length * 21 + 20 }; });
+    titulo("Por dónde vamos a tirar", 16 + plan[0].h);
+    while (plan.length) {
+      cabe(16 + plan[0].h);
+      let n = 1, h = 16 + plan[0].h; while (n < plan.length && y + h + plan[n].h <= TOPE) h += plan[n++].h;
+      c += luz("panel", M, y, A, h, 30);
+      let yy = y + 8;
+      plan.splice(0, n).forEach((f, i) => { if (i) c += `<path d="M${M + 30} ${n1(yy)} H${W - M - 30}" stroke="#8FBFAF" stroke-width="0.7"/>`; c += parrafo(M + 30, yy + 25.5, f.ls, "m", 16, C.blanco, 21); yy += f.h; });
+      y += h + 9;
     }
-
-    if (pags.length === 0 && y + 78 <= H - PIE) camino();
-
-    // Movimientos
-    if (nMov) {
-      const w = (A - 20) / 3, fichas = d.movimientos.map((m) => { const t = m.bien ? ["Sin nada concreto que destacar"] : m.cosas.concat(m.molesta ? ["Notaste molestias"] : []); return { m, tit: partir(m.nombre, "b", 11, w - 66, 3), ls: t.flatMap((x) => partir(x, "r", 9.5, w - (t.length > 1 ? 35 : 26)).map((l, i) => [l, t.length > 1, !i])) }; });
-      const filas = []; for (let i = 0; i < fichas.length; i += 3) filas.push(fichas.slice(i, i + 3));
-      const altoF = (f) => Math.max(...f.map((x) => 66 + x.ls.length * 12)) + 6;
-      titulo("Movimiento a movimiento", altoF(filas[0]));
-      filas.forEach((f) => { const h = altoF(f); cabe(h); f.forEach((x, i) => { const x0 = M + i * (w + 10), ojo = !x.m.bien; c += caja(x0, y, w, h, 14, C.blanco, C.linea) + caja(x0 + 11, y + 11, 38, 38, 11, ojo ? C.ambarSuave : C.suave) + figura(x.m.id, x0 + 14, y + 14, 32, ojo ? C.ambarTexto : C.verde, ojo ? "#D9B071" : "#9CC4C0") + parrafo(x0 + 57, y + (x.tit.length > 2 ? 20 : x.tit.length > 1 ? 27 : 34), x.tit, "b", 11, C.tinta, 13) + x.ls.map(([l, lista, uno], k) => (lista && uno ? punto(x0 + 15.5, y + 62.8 + k * 12, 1.7, C.ambar) : "") + texto(x0 + (lista ? 22 : 13), y + 66 + k * 12, l, "r", 9.5, C.gris)).join(""); }); y += h + 10; });
-    }
-
-    // Plan
-    titulo("Por dónde vamos a tirar", 44);
-    const plan = d.trabajo.length ? d.trabajo : [d.borrador ? "Lo decidimos contigo cuando terminemos de revisar la valoración." : "Lo concretamos contigo."];
-    plan.forEach((t, i) => { const ls = partir(t, "m", 12, A - 66), h = Math.max(42, ls.length * 16 + 24); cabe(h); c += caja(M, y, A, h, 14, C.blanco, C.linea) + punto(M + 24, y + h / 2, 12, C.tinta) + (d.trabajo.length ? texto(M + 24, y + h / 2 + 4.2, String(i + 1), "b", 12, C.blanco, "middle") : visto(M + 24, y + h / 2, C.blanco)) + parrafo(M + 48, y + h / 2 - (ls.length - 1) * 8 + 4.2, ls, "m", 12, C.tinta, 16); y += h + 8; });
 
     // Every Day Work, con la semana para ir marcando
     if (d.edw.length) {
-      const dias = ["L", "M", "X", "J", "V", "S", "D"], wd = 7 * 23;
-      const fil = d.edw.map((t) => { const ls = partir(t, "m", 11.5, A - wd - 46); return { ls, h: Math.max(32, ls.length * 14 + 16) }; });
-      titulo("Tu trabajo del día a día", 44 + fil[0].h);
-      let i = 0;
-      while (i < fil.length) {
-        cabe(40 + fil[i].h);
-        let h = 34, n = i; while (n < fil.length && y + h + fil[n].h + 8 <= H - PIE) h += fil[n++].h;
-        h += 8;
-        c += caja(M, y, A, h, 16, C.blanco, C.linea) + texto(M + 18, y + 22, "Marca los días que lo hagas", "r", 10, C.gris);
-        dias.forEach((x, k) => { c += texto(W - M - wd + k * 23 + 2, y + 22, x, "b", 10, C.gris, "middle"); });
-        let yy = y + 34;
-        for (; i < n; i++) { const f = fil[i]; c += `<path d="M${M + 18} ${n1(yy)} H${W - M - 14}" stroke="${C.linea}" stroke-width="0.8"/>` + parrafo(M + 18, yy + f.h / 2 - (f.ls.length - 1) * 7 + 4, f.ls, "m", 11.5, C.tinta, 14); dias.forEach((_, k) => { c += punto(W - M - wd + k * 23 + 2, yy + f.h / 2, 7.5, C.fondo, `stroke="#BFCEC7" stroke-width="1"`); }); yy += f.h; }
-        y += h + 12;
+      const dias = ["L", "M", "X", "J", "V", "S", "D"], paso = 27, x1 = W - M - 28 - 6 * paso;
+      const fil = d.edw.map((t) => { const ls = partir(t, "m", 13.5, x1 - M - 52); return { ls, h: ls.length * 17 + 21 }; });
+      titulo("Tu trabajo del día a día", 50 + fil[0].h, "Marca los días que lo hagas.");
+      while (fil.length) {
+        cabe(50 + fil[0].h);
+        let n = 1, h = 50 + fil[0].h; while (n < fil.length && y + h + fil[n].h <= TOPE) h += fil[n++].h;
+        c += caja(M, y, A, h, 26, C.blanco);
+        dias.forEach((x, k) => { c += texto(x1 + k * paso, y + 28, x, "s", 12, C.gris, "middle"); });
+        let yy = y + 38;
+        fil.splice(0, n).forEach((f) => { c += parrafo(M + 26, yy + f.h / 2 - (f.ls.length - 1) * 8.5 + 4.6, f.ls, "m", 13.5, C.tinta, 17); dias.forEach((_, k) => { c += punto(x1 + k * paso, yy + f.h / 2, 9.5, C.suave, 'stroke="#A9CDC4" stroke-width="1"'); }); yy += f.h; });
+        y += h + 9;
       }
     }
 
-    if (y + 78 <= H - PIE) camino();
+    // Cierre: la próxima cita. Nunca sola en una página, que la fecha ya sale en la portada.
+    if (y + 80 <= TOPE) {
+      y += 13;
+      c += texto(M, y + 22, d.proxima ? `Nos vemos el ${larga(d.proxima)}` : "Nos vemos en AXIS", "m", 25, C.tinta)
+        + parrafo(M, y + 46, partir((d.proxima ? "Ese día volvemos a mirar cómo te mueves y ajustamos lo que haga falta. " : "") + "Si algo te molesta o tienes dudas, escríbenos.", "r", 13.5, A - 40, 3), "r", 13.5, C.gris, 19);
+    }
     pags.push(c);
-    return cerrar(pags, "Describe cómo te mueves hoy; no es un diagnóstico médico. Si algo te molesta, cuéntanoslo y lo miramos.");
+    return cerrar(pags, (d.borrador ? "Borrador, pendiente de revisar. " : "") + "Describe cómo te mueves hoy; no es un diagnóstico médico.", true);
   }
-  const cerrar = (pags, nota) => pags.map((p, i) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Página ${i + 1} de ${pags.length}">${p}${texto(M, H - 28, nota, "r", 9, C.gris)}${texto(M, H - 15, "AXIS Health & Performance · theaxistraining.com", "s", 9, C.gris)}${texto(W - M, H - 15, `${i + 1} / ${pags.length}`, "r", 9, C.gris, "end")}</svg>`);
+  const cerrar = (pags, nota, conPortada) => pags.map((p, i) => `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Página ${i + 1} de ${pags.length}">${p}${conPortada && !i ? "" : texto(M, H - 24, nota, "r", 9.5, C.gris) + texto(W - M, H - 24, `${i + 1} de ${pags.length}`, "r", 9.5, C.gris, "end") + (conPortada ? texto(W - M - 48, H - 24, "theaxistraining.com", "r", 9.5, C.gris, "end") : "")}</svg>`);
 
   // Informes del equipo (interno y de sala): el mismo aspecto, con cada apartado del texto en su tarjeta.
   function paginasEquipo({ titulo, nombre, detalle, texto: t, esTitulo }) {
     const pags = []; let c = "", y = 0;
     const cab = (primera) => { c = caja(0, 0, W, H, 0, C.fondo); if (!primera) { c += texto(M, 40, titulo, "s", 10, C.gris) + texto(W - M, 40, nombre, "s", 10, C.gris, "end"); y = 56; return; }
-      c += `<path d="M0 0 H${W} V88 Q${W} 112 ${W - 24} 112 H24 Q0 112 0 88 Z" fill="${C.tinta}"/>` + (logo ? `<image x="${W - M - 88}" y="28" width="88" height="26" href="${logo}" xlink:href="${logo}"/>` : "") + texto(M, 50, partir(nombre, "c", 26, 400, 1)[0], "c", 26, C.blanco) + texto(M, 70, titulo, "s", 12, C.claro) + texto(M, 88, detalle, "r", 10.5, "#B9CBC2"); y = 126; };
+      c += luz("panel", 16, 16, W - 32, 104, 28) + texto(M, 58, partir(nombre, "m", 25, A, 1)[0], "m", 25, C.blanco) + texto(M, 80, titulo, "s", 12.5, C.blanco) + texto(M, 99, partir(detalle, "r", 11, A, 1)[0], "r", 11, "#DCEBE3"); y = 134; };
     const secciones = []; let s = null;
     t.split("\n").forEach((l) => { if (esTitulo(l)) secciones.push(s = { tit: l, ls: [] }); else if (s && (l.trim() || s.ls.length)) s.ls.push(l); });
     cab(true);
@@ -208,7 +217,7 @@
         const base = primero ? 40 : 22;
         if (y + base + Math.min(3, filas.length) * 15 > H - PIE) { pags.push(c); cab(false); }
         let h = base, n = 0; while (n < filas.length && (n === 0 || y + h + filas[n].h <= H - PIE)) h += filas[n++].h;
-        c += caja(M, y, A, h, 14, C.blanco, C.linea);
+        c += caja(M, y, A, h, 20, C.blanco, C.linea);
         if (primero) c += texto(M + 16, y + 22, tit[0] + tit.slice(1).toLowerCase(), "b", 12.5, C.verde);
         let yy = y + (primero ? 41 : 21);
         filas.slice(0, n).forEach((f) => { if (f.p) c += punto(M + 19, yy - 3.6, 2.2, C.verde); if (f.x) c += texto(M + 16 + f.sang, yy, f.x, f.b ? "s" : "r", 11, f.g ? C.gris : C.tinta); yy += f.h; });
@@ -222,11 +231,36 @@
   const aBase64 = (buf) => { const b = new Uint8Array(buf); let s = ""; for (let i = 0; i < b.length; i += 32768) s += String.fromCharCode.apply(null, b.subarray(i, i + 32768)); return btoa(s); };
   const bajar = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(`falta ${url}`); return r.arrayBuffer(); };
   const unaVez = (fn) => { let p = null; return () => p || (p = fn().catch((e) => { p = null; throw e; })); };
+  // Fondos: la luz verde de AXIS. Se pintan una vez y se guardan como imagen, porque los degradados difuminados no pasan bien a PDF.
+  // El grano, casi invisible, evita que el degradado se vea a franjas.
+  function pintar(w, h, base, focos, grano, encima) {
+    const l = document.createElement("canvas"), k = l.getContext("2d"); l.width = w; l.height = h;
+    const g = k.createLinearGradient(0, 0, w * .35, h); base.forEach(([p, col]) => g.addColorStop(p, col)); k.fillStyle = g; k.fillRect(0, 0, w, h);
+    for (const [x, y, r, rgb, a] of focos) { const f = k.createRadialGradient(x * w, y * h, 0, x * w, y * h, r * w); for (let i = 0; i <= 8; i++) { const t = i / 8; f.addColorStop(t, `rgba(${rgb},${a * (1 - t) * (1 - t) * (1 + 2 * t)})`); } k.fillStyle = f; k.fillRect(0, 0, w, h); }
+    if (encima) encima(k, w, h);
+    const px = k.getImageData(0, 0, w, h), v = px.data; let s = 7;
+    for (let i = 0; i < v.length; i += 4) { s = (s * 16807) % 2147483647; const n = (s / 2147483647 - .5) * grano; v[i] += n; v[i + 1] += n; v[i + 2] += n; }
+    k.putImageData(px, 0, 0); return l;
+  }
+  const imagen = async (src) => { const i = new Image(); i.src = src; await i.decode(); return i; };
+  async function pintarFondos() {
+    const [marca, simbolo] = await Promise.all([imagen("img/axis-logo-blanco.png"), imagen("img/axis-simbolo-blanco.png")]);
+    const VERDE = [[0, "#1B4A46"], [.45, "#2F6F6D"], [1, "#4E8F76"]];
+    const tapa = pintar(1190, 1684, VERDE, [[.95, .02, .95, "208,232,148", .66], [.1, .5, .8, "18,52,48", .5], [.8, 1.05, 1, "186,220,176", .8], [.0, 1.1, .8, "120,190,170", .5], [.2, .62, .6, "24,66,60", .45]], 3, (k, w) => {
+      const a = w * .96, b = a * simbolo.naturalHeight / simbolo.naturalWidth; k.save(); k.globalAlpha = .2; k.translate(w * .87, w * .43); k.rotate(-.12); k.drawImage(simbolo, -a / 2, -b / 2, a, b); k.restore();
+    });
+    fondos.portada = tapa.toDataURL("image/jpeg", .93);
+    fondos.panel = pintar(700, 700, [[0, "#1B4A46"], [.45, "#2C6967"], [1, "#3D7E68"]], [[1, 0, 1, "190,220,130", .3], [.05, 1, .9, "18,52,48", .35]], 3).toDataURL("image/jpeg", .93);
+    fondos.claro = pintar(595, 842, [[0, "#F3F8F3"], [1, "#EFF6F2"]], [[1, 0, .8, "214,226,160", .5], [0, 1, .85, "150,205,185", .38]], 2).toDataURL("image/jpeg", .9);
+    // El logo va ya sobre su trozo de fondo: con transparencia, algunos lectores de PDF lo agrisan.
+    const pinta = (fondo, x, y, f) => { const l = document.createElement("canvas"), k = l.getContext("2d"), z = 5; l.width = LOGO[0] * z; l.height = LOGO[1] * z; k.imageSmoothingQuality = "high"; k.drawImage(fondo, x * f, y * f, LOGO[0] * f, LOGO[1] * f, 0, 0, l.width, l.height); for (let v = 0; v < 3; v++) k.drawImage(marca, 0, 0, l.width, l.height); return l.toDataURL("image/jpeg", .95); };
+    LOGO[1] = LOGO[0] * marca.naturalHeight / marca.naturalWidth;
+    logo = pinta(tapa, M, M, 2);
+  }
   // Las medidas del texto dependen de que las letras estén cargadas: se espera antes de dibujar.
   const letras = unaVez(async () => {
     await Promise.all(Object.values(LETRAS).map(([f, w]) => document.fonts.load(`${w} 12px "${f}"`, "Añó").catch(() => {})));
-    // El logo se pinta ya sobre el verde de la cabecera: con transparencia, algunos lectores de PDF lo agrisan.
-    try { const i = new Image(); i.src = "img/axis-logo-blanco.png"; await i.decode(); const l = document.createElement("canvas"), k = l.getContext("2d"); l.width = i.naturalWidth; l.height = i.naturalHeight; for (let v = 0; v < 6; v++) k.drawImage(i, 0, 0); k.globalCompositeOperation = "source-in"; k.fillStyle = C.blanco; k.fillRect(0, 0, l.width, l.height); k.globalCompositeOperation = "destination-over"; k.fillStyle = C.tinta; k.fillRect(0, 0, l.width, l.height); logo = l.toDataURL("image/png"); } catch (e) { logo = ""; }
+    try { await pintarFondos(); } catch (e) { logo = ""; }
     cargadas++;
   });
   const script = ([src, integrity]) => new Promise((ok, ko) => { const s = document.createElement("script"); s.src = src; s.integrity = integrity; s.crossOrigin = "anonymous"; s.onload = ok; s.onerror = () => { s.remove(); ko(new Error("no se ha podido cargar el creador de PDF; revisa la conexión")); }; document.head.appendChild(s); });

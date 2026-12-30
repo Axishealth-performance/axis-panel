@@ -138,6 +138,6 @@
 .vl-papel .vl-punto { padding-left:16px; position:relative; }
 .vl-papel .vl-punto::before { content:""; position:absolute; left:3px; top:.62em; width:5px; height:5px; border-radius:50%; background:#2F6F6D; }
 .vl-paginas { display:grid; gap:18px; justify-items:center; background:var(--line); border-radius:14px; padding:18px; }
-.vl-paginas svg { width:100%; max-width:640px; height:auto; border-radius:6px; box-shadow:0 2px 14px rgba(18,33,27,.13); }
+.vl-paginas svg { width:100%; max-width:640px; height:auto; border-radius:18px; box-shadow:0 2px 14px rgba(18,33,27,.13); }
 @media (max-width:720px) { .vl-seg { margin-left:0; } .vl-paginas { padding:8px; } }
 .vl-item small { color:var(--faint); }
