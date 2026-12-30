@@ -615,7 +615,7 @@
     a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
-  const TITULOS = new Set(["ANAMNESIS", "OBSERVACIONES POSTURALES", "QUÉ COMPROBAR SEGÚN LA POSTURA", "OBSERVACIONES GLOBALES", "CONTRASTES", "ANALÍTICOS CUALITATIVOS", "ANALÍTICOS", "HIPÓTESIS PENDIENTES DE INTERPRETACIÓN", "OBJETIVOS DE MOVIMIENTO", "EVERY DAY WORK", "EN SALA", "EN CLASE", "EN SESIÓN", "DECISIONES", "DECISIÓN", "SEGUIMIENTO", "OBJETIVO", "LESIONES Y MOLESTIAS", "SÍNTOMAS DURANTE LA VALORACIÓN", "EN QUÉ FIJARTE", "QUÉ TRABAJAR", "QUEDA POR MIRAR"]);
+  const TITULOS = new Set(["ANAMNESIS", "OBSERVACIONES POSTURALES", "QUÉ COMPROBAR SEGÚN LA POSTURA", "OBSERVACIONES GLOBALES", "CONTRASTES", "ANALÍTICOS CUALITATIVOS", "ANALÍTICOS", "HIPÓTESIS PENDIENTES DE INTERPRETACIÓN", "OBJETIVOS DE MOVIMIENTO", "EN SALA", "EN CLASE", "EN SESIÓN", "DECISIONES", "DECISIÓN", "SEGUIMIENTO", "OBJETIVO", "LESIONES Y MOLESTIAS", "SÍNTOMAS DURANTE LA VALORACIÓN", "EN QUÉ FIJARTE", "QUÉ TRABAJAR", "QUEDA POR MIRAR"]);
   // Los títulos de cada bloque del informe van en MAYÚSCULAS al principio de la línea.
   const esTitulo = (l) => /^[A-ZÁÉÍÓÚÑ]{2}[A-ZÁÉÍÓÚÑ ]+(\(.*\))?$/.test(l) && TITULOS.has(l.replace(/ *\(.*/, ""));
   const Papel = ({ texto, titulo }) => h("div", { className: "vl-papel" }, h("h2", null, titulo), texto.split("\n").map((l, i) => esTitulo(l) ? h("h3", { key: i }, l) : l.startsWith("- ") ? h("p", { key: i, className: "vl-punto" }, l.slice(2)) : l.trim() ? h("p", { key: i }, l) : null));
@@ -644,7 +644,6 @@
         h("p", { className: "vl-gris" }, "Esto es lo que alimenta los informes. Escribe un punto por línea."),
         h(Bloque, { cerrada }, h("div", { className: "vl-grid" },
           h(Texto, { label: "Qué vamos a trabajar (objetivos de movimiento) · cliente y equipo", largo: true, value: plan.movimiento, onChange: ponPlan("movimiento"), placeholder: "Mejorar la movilidad del tobillo" }),
-          h(Texto, { label: "Every Day Work · cliente y equipo", largo: true, value: plan.edw, onChange: ponPlan("edw"), placeholder: "90-90 Breathing" }),
           h(Texto, { label: "Mensaje para el cliente (opcional)", largo: true, value: plan.cliente, onChange: ponPlan("cliente"), placeholder: "Frases cortas, como en la sala: qué quiere conseguir, qué ya tiene, qué has visto (con el término técnico traducido) y por qué empezáis por ahí" }),
           h(Texto, { label: "Qué tener en cuenta en sala · solo equipo", largo: true, value: plan.sala, onChange: ponPlan("sala"), placeholder: "Variantes, límites, qué vigilar" }))),
         h("h3", null, "Seguimiento"), h(Seguimiento, { key: atleta.id, atleta, alGuardar: setAtleta })),

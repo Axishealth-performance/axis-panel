@@ -2,7 +2,7 @@
  *
  * Las páginas se dibujan una sola vez, en SVG: es lo que se ve en pantalla y lo que se convierte en
  * PDF (con letra de verdad, no una foto). Los datos vienen de paraCliente() en valoraciones-motor.js.
- * Los gráficos cuentan lo que se ha registrado; no hay notas ni porcentajes, porque la valoración es
+ * No hay notas, recuentos ni porcentajes, porque la valoración es
  * cualitativa. Las librerías del PDF y las letras solo se descargan al pedir el primer PDF.
  */
 (function () {
@@ -82,20 +82,20 @@
   }
   const MESES = "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split(" ");
   const larga = (f) => { const p = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(f || ""); return p && MESES[p[2] - 1] ? `${+p[1]} de ${MESES[p[2] - 1]} de ${p[3]}` : f || ""; };
-  const veces = (n) => (n === 1 ? "Lo vimos una vez" : `Lo vimos ${n} veces`);
 
   // Textos fijos. Salen del brand book, de la guía de tono y de la web: antes de cambiar uno, mirar cómo lo dicen ahí.
+  // El contenido y su orden son los del Athlete Report de Marc: objetivo, lo observado, lo que queremos entender y los próximos
+  // pasos que acuerda el profesional. Nada de recuentos, ejercicios ni Every Day Work: están fuera por decisión suya.
   // Cada claim aparece una sola vez: el eje en la portada, los atletas al abrir y Live in Loop al cerrar.
   const VOZ = {
     claim: "Todo empieza contigo.",
     atletas: "No entrenamos personas.\nConstruimos atletas.",
     atleta: "Para nosotros, un atleta no es alguien que compite. Es alguien que se cuida, entrena porque forma parte de quien es y tiene hábitos sólidos. Da igual tu punto de partida: el rigor es el mismo. Lo que cambia es el plan, porque no hay dos personas iguales.",
-    hoy: "No es un examen: es la base de tu plan. Aquí es donde más hemos visto que trabajar.",
-    detalle: "Lo que hemos observado en cada uno, dicho claro.",
-    base: "En estos movimientos no hemos visto nada concreto que ajustar.",
-    plan: "Salen de lo que hemos visto en tu valoración. Cada decisión tiene un porqué.",
-    edw: "Tu trabajo personal de cada día, definido a partir de tu valoración. Marca los días que lo hagas.",
-    loop: (f) => `Revisamos, medimos y ajustamos para volver a empezar desde más arriba. ${f ? `Contigo lo hacemos el ${f}. Hasta entonces` : "Mientras tanto"} tienes detrás a un equipo que conoce tu caso: entrenamiento, fisioterapia, nutrición y mindset. Si algo te molesta o te surge una duda, escríbenos y lo vemos.`
+    hoy: "No es un examen: es la base de tu plan. Esto es lo que hemos observado.",
+    resto: "En estos movimientos no hemos registrado nada concreto que destacar.",
+    entender: "Comparamos tareas para entender cómo te mueves. No significa que haya una lesión.",
+    plan: "Lo que tu profesional ha acordado contigo. Cada decisión tiene un porqué.",
+    loop: (f) => `Revisamos, medimos y ajustamos para volver a empezar desde más arriba. ${f ? `Nos reunimos contigo el ${f}. Hasta entonces` : "Mientras tanto"} tienes detrás a un equipo que conoce tu caso: entrenamiento, fisioterapia, nutrición y mindset. Si algo te molesta o te surge una duda, escríbenos y lo vemos.`
   };
   function portada(d) {
     const pila = d.nombre.trim().split(/\s+/)[0] || "", fin = "el eje eres tú";
@@ -103,7 +103,7 @@
     const aviso = [d.borrador && "Borrador, pendiente de revisar", d.prueba && "Ejemplo con datos inventados"].filter(Boolean);
     aviso.forEach((t, i) => { c += chip(W - M, M + 8 + i * 28, t, C.ambarSuave, C.ambarTexto, "end"); });
     // Panel de abajo: con lo que vino la persona y los datos de la cita
-    const datos = [[larga(d.fecha), d.servicio], d.referente && [d.referente, "Tu profesional en AXIS"], d.proxima && [larga(d.proxima), "Tu próxima revisión"]].filter(Boolean);
+    const datos = [[larga(d.fecha), d.servicio], d.referente && [d.referente, "Tu profesional en AXIS"], d.proxima && [larga(d.proxima), "Tu próxima reunión"]].filter(Boolean);
     const x = 20, w = W - 40, p = 30, aw = w - 2 * p, meta = d.objetivo || "Lo concretamos contigo.";
     let z = 21, ls = partir(meta, "m", z, aw); if (ls.length > 4) { z = 15; ls = partir(meta, "m", z, aw, 11); }
     const il = Math.round(z * 1.36), h = 52 + ls.length * il + 82, y = H - 20 - h, cw = aw / datos.length;
@@ -134,31 +134,11 @@
     titulo(VOZ.atletas, 70); carta(VOZ.atleta);
     if (d.mensaje) { titulo(d.referente ? `${d.referente.split(" ")[0]} te lo explica` : "Te lo explicamos", 70); carta(d.mensaje); }
 
-    // Cuerpo con las zonas
-    const zonas = [...d.zonas].sort((a, b) => b.n - a.n);
-    if (zonas.length) {
-      const w1 = 190, x2 = M + w1 + 28, w2 = A - w1 - 28;
-      const filas = zonas.map((z) => { const ls = partir(z.nombre, "m", 13.5, w2 - 34); return { z, ls, h: ls.length * 17 + 40 }; });
-      const suma = filas.reduce((s, f) => s + f.h, 0), hueco = TOPE - y - 71;
-      // La figura se encoge un poco si así cabe en lo que queda de página.
-      const h = Math.max(suma, hueco >= 235 ? Math.min(298, hueco) : 298), k = Math.min(1.1, (h - 34) / 240);
-      titulo("Cómo te mueves hoy", h, VOZ.hoy);
-      c += luz("panel", M, y, w1, h, 30) + cuerpo(M + w1 / 2 - 60 * k, y + (h - 14 - 240 * k) / 2, zonas, k) + texto(M + w1 / 2, y + h - 13, "Visto de espaldas", "r", 10, "#DCEBE3", "middle");
-      let yy = y + (h - suma) / 2 + 4;
-      filas.forEach(({ z, ls, h: hf }, i) => {
-        c += punto(x2 + 9, yy + 9.5, 9.5, C.ambar) + texto(x2 + 9, yy + 13.4, String(i + 1), "b", 11, C.tinta, "middle") + parrafo(x2 + 30, yy + 14, ls, "m", 13.5, C.tinta, 17);
-        const yp = yy + ls.length * 17 + 11, n = Math.min(z.n, 12);
-        for (let k = 0; k < n; k++) c += caja(x2 + 30 + k * 13, yp - 4, 10, 6, 3, C.verde);
-        c += texto(x2 + 30 + n * 13 + 5, yp + 2.6, veces(z.n), "r", 11, C.gris); yy += hf;
-      });
-      y += h + 10;
-    }
-
     // Movimientos: primero en los que nos fijamos, con detalle; el resto, juntos
     const ojo = d.movimientos.filter((m) => !m.bien), bien = d.movimientos.filter((m) => m.bien);
     if (ojo.length) {
       const fichas = ojo.map((m) => { const tit = partir(m.nombre, "s", 14.5, A - 128), cosas = m.cosas.concat(m.molesta ? ["Notaste molestias"] : []).map((t) => partir(t, "r", 12.5, A - 128)); const dentro = tit.length * 18 + cosas.reduce((s, l) => s + l.length * 16 + 3, 0); return { m, tit, cosas, dentro, h: Math.max(96, 36 + dentro) }; });
-      titulo("Movimiento a movimiento", fichas[0].h, VOZ.detalle);
+      titulo("Cómo te mueves hoy", fichas[0].h, VOZ.hoy);
       fichas.forEach(({ m, tit, cosas, h, dentro }) => {
         cabe(h); const y0 = y + (h - dentro) / 2;
         c += caja(M, y, A, h, 26, C.blanco) + luz("panel", M + 12, y + 12, 72, 72, 18) + figura(m.id, M + 21, y + 21, 54, C.blanco, "#A9CFC1") + parrafo(M + 104, y0 + 14, tit, "s", 14.5, C.tinta, 18);
@@ -170,7 +150,7 @@
     if (bien.length) {
       const w = (A - 32) / 3, celdas = bien.map((m) => ({ m, ls: partir(m.nombre, "m", 12, w - 58, 3) })), filas = [];
       for (let i = 0; i < celdas.length; i += 3) filas.push(celdas.slice(i, i + 3));
-      titulo("Aquí ya tienes base", 84, VOZ.base);
+      titulo(ojo.length ? "También hemos visto" : "Cómo te mueves hoy", 84, VOZ.resto);
       while (filas.length) {
         cabe(84);
         const n = Math.max(1, Math.min(filas.length, Math.floor((TOPE - y - 24) / 56))), h = 24 + n * 56;
@@ -178,6 +158,24 @@
         filas.splice(0, n).forEach((f, j) => f.forEach(({ m, ls }, i) => { const x0 = M + 16 + i * w, y0 = y + 12 + j * 56; c += caja(x0, y0 + 6, 44, 44, 14, C.suave) + figura(m.id, x0 + 5, y0 + 11, 34, C.verde, "#9CC4C0") + parrafo(x0 + 54, y0 + 32 - (ls.length - 1) * 7, ls, "m", 12, C.tinta, 14); }));
         y += h + 9;
       }
+    }
+
+    // Cuerpo con las zonas
+    const zonas = d.zonas;
+    if (zonas.length) {
+      const w1 = 190, x2 = M + w1 + 28, w2 = A - w1 - 28;
+      const filas = zonas.map((z) => { const ls = partir(z.nombre, "m", 13.5, w2 - 34); return { z, ls, h: ls.length * 17 + 26 }; });
+      const suma = filas.reduce((s, f) => s + f.h, 0), hueco = TOPE - y - 71;
+      // La figura se encoge un poco si así cabe en lo que queda de página.
+      const h = Math.max(suma, hueco >= 235 ? Math.min(298, hueco) : 298), k = Math.min(1.1, (h - 34) / 240);
+      titulo("Lo que queremos entender", h, VOZ.entender);
+      c += luz("panel", M, y, w1, h, 30) + cuerpo(M + w1 / 2 - 60 * k, y + (h - 14 - 240 * k) / 2, zonas, k) + texto(M + w1 / 2, y + h - 13, "Visto de espaldas", "r", 10, "#DCEBE3", "middle");
+      let yy = y + (h - suma) / 2 + 4;
+      filas.forEach(({ z, ls, h: hf }, i) => {
+        c += punto(x2 + 9, yy + 9.5, 9.5, C.ambar) + texto(x2 + 9, yy + 13.4, String(i + 1), "b", 11, C.tinta, "middle") + parrafo(x2 + 30, yy + 14, ls, "m", 13.5, C.tinta, 17);
+        yy += hf;
+      });
+      y += h + 10;
     }
 
     // Plan, sobre el verde de la portada
@@ -190,22 +188,6 @@
       let yy = y + 8;
       plan.splice(0, n).forEach((f, i) => { if (i) c += `<path d="M${M + 30} ${n1(yy)} H${W - M - 30}" stroke="#8FBFAF" stroke-width="0.7"/>`; c += parrafo(M + 30, yy + 25.5, f.ls, "m", 16, C.blanco, 21); yy += f.h; });
       y += h + 9;
-    }
-
-    // Every Day Work, con la semana para ir marcando
-    if (d.edw.length) {
-      const dias = ["L", "M", "X", "J", "V", "S", "D"], paso = 27, x1 = W - M - 28 - 6 * paso;
-      const fil = d.edw.map((t) => { const ls = partir(t, "m", 13.5, x1 - M - 52); return { ls, h: ls.length * 17 + 21 }; });
-      titulo("Tu Everyday Work", junta(50, fil), VOZ.edw);
-      while (fil.length) {
-        cabe(50 + fil[0].h);
-        let n = 1, h = 50 + fil[0].h; while (n < fil.length && y + h + fil[n].h <= TOPE) h += fil[n++].h;
-        c += caja(M, y, A, h, 26, C.blanco);
-        dias.forEach((x, k) => { c += texto(x1 + k * paso, y + 28, x, "s", 12, C.gris, "middle"); });
-        let yy = y + 38;
-        fil.splice(0, n).forEach((f) => { c += parrafo(M + 26, yy + f.h / 2 - (f.ls.length - 1) * 8.5 + 4.6, f.ls, "m", 13.5, C.tinta, 17); dias.forEach((_, k) => { c += punto(x1 + k * paso, yy + f.h / 2, 9.5, C.suave, 'stroke="#A9CDC4" stroke-width="1"'); }); yy += f.h; });
-        y += h + 9;
-      }
     }
 
     // Cierre: la próxima cita. Nunca sola en una página, que la fecha ya sale en la portada.

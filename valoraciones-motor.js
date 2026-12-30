@@ -19,7 +19,7 @@
   const semText = { gray: "Gris · indeterminado/no evaluado", green: "Verde · suficiente para la tarea", amber: "Ámbar · requiere contraste", red: "Rojo · limitación funcional relevante" };
   const ETIQUETAS = { age: "Edad", experience: "Experiencia", activity: "Actividad", work: "Contexto laboral", availability: "Disponibilidad", sleep: "Sueño", stress: "Estrés", history: "Lesiones y cirugías anteriores", meds: "Patologías, medicación y restricciones", current: "Tratamiento actual", pain: "Lesiones y molestias actuales", screen: "Cribado", safety: "Seguridad", safetyNote: "Justificación" };
 
-  const fresh = () => ({ profile: { service: "The AXIS Club", age: "", goals: "", experience: "", activity: "", work: "", availability: "", sleep: "", stress: "", history: "", meds: "", current: "", pain: "", screen: "Pendiente", safety: "Pendiente", safetyNote: "" }, informado: false, posture: {}, records: {}, contrasts: [], analytics: [], deferred: {}, budget: 45, plan: { movimiento: "", edw: "", sala: "", cliente: "" }, validation: { name: "", decision: "Pendiente", notes: "" }, elapsed: 0 });
+  const fresh = () => ({ profile: { service: "The AXIS Club", age: "", goals: "", experience: "", activity: "", work: "", availability: "", sleep: "", stress: "", history: "", meds: "", current: "", pain: "", screen: "Pendiente", safety: "Pendiente", safetyNote: "" }, informado: false, posture: {}, records: {}, contrasts: [], analytics: [], deferred: {}, budget: 45, plan: { movimiento: "", sala: "", cliente: "" }, validation: { name: "", decision: "Pendiente", notes: "" }, elapsed: 0 });
   const rec = () => ({ status: "No evaluado", fields: {}, consistency: "No evaluada", symptoms: "No evaluados", detail: "", checkpointState: "No evaluados", checks: [], notes: "", reason: "" });
   const sides = (g) => g.side ? ["Derecha", "Izquierda"] : ["Bilateral"];
   const rid = (g, side) => g.id + "|" + side;
@@ -129,12 +129,12 @@
     const ladoDe = (x) => { const m = x.text.match(/ · (Derecha|Izquierda)( · |$)/) || x.text.match(/(derecho|izquierdo): /); return m ? (/^der/i.test(m[1]) ? "Derecha" : "Izquierda") : x.side === "Bilateral" ? "" : x.side; };
     const puntosDe = (x) => lineas(x).split("\n").filter(Boolean).map((l) => l.slice(2));
     function paraCliente(s, info) {
-      const plan = { movimiento: "", edw: "", cliente: "", ...(s.plan || {}) }, m = movimientos(s);
+      const plan = { movimiento: "", cliente: "", ...(s.plan || {}) }, m = movimientos(s);
       return {
         nombre: info.nombre, fecha: info.fecha, servicio: s.profile.service, prueba: !!info.ficticio, borrador: validationErrors(s, info).length > 0,
         objetivo: s.profile.goals.trim(), mensaje: plan.cliente.trim(), movimientos: m.con.concat(m.sin).map((x) => ({ ...x, bien: !m.con.includes(x) })),
-        zonas: engine(s).h.map((h) => ({ key: h.key, nombre: h.cliente || h.title, n: h.hits.length, lados: [...new Set(h.hits.map(ladoDe).filter(Boolean))] })),
-        trabajo: puntosDe(plan.movimiento), edw: puntosDe(plan.edw).flatMap((l) => l.split(" / ")).map((x) => x.trim()).filter(Boolean),
+        zonas: engine(s).h.map((h) => ({ key: h.key, nombre: h.cliente || h.title, lados: [...new Set(h.hits.map(ladoDe).filter(Boolean))] })),
+        trabajo: puntosDe(plan.movimiento),
         referente: info.referente || "", proxima: info.proxima || ""
       };
     }
@@ -160,11 +160,11 @@
       const nombreClave = (k) => { const [t, id] = [k.slice(0, k.indexOf(":")), k.slice(k.indexOf(":") + 1)]; const g = t === "Global" && prueba(id); return t + " " + (g ? g.id + " " + g.name : id); };
       const decisions = (e.hold ? "SEGURIDAD: no emitir decisiones de continuidad; revisión profesional necesaria." : "Seguridad revisada; verificar contexto y respuesta.") + "\n" + (valid ? s.validation.decision + " — " + s.validation.notes : "Decisiones pendientes: " + ve.join(" | ")) + "\n" + (e.q.length ? "Posibles pruebas pendientes: " + e.q.map((q) => nombreClave(q.key)).join("; ") : "Sin nuevas sugerencias automáticas con los datos actuales.") + "\nAplazados: " + (Object.entries(s.deferred).map(([k, v]) => nombreClave(k) + " — " + v).join("; ") || "Ninguno");
       const postura = P.filter((f) => observed(s.posture[f.label])).map((f) => f.label + ": " + s.posture[f.label]).concat((s.posture.notes || "").trim() ? ["Observaciones: " + s.posture.notes] : []).join("\n");
-      const plan = { movimiento: "", edw: "", sala: "", cliente: "", ...(s.plan || {}) };
+      const plan = { movimiento: "", sala: "", cliente: "", ...(s.plan || {}) };
       const z = zonas(s), club = p.service === "The AXIS Club";
       const bloque = (titulo, texto) => texto ? "\n\n" + titulo + "\n" + texto : "";
       const seguimiento = [info.referente && "Profesional referente: " + info.referente, info.ultima && "Última reunión: " + info.ultima, info.proxima && "Próxima reunión: " + info.proxima].filter(Boolean).join("\n");
-      const planTecnico = bloque("OBJETIVOS DE MOVIMIENTO", lineas(plan.movimiento)) + bloque("EVERY DAY WORK", lineas(plan.edw.replace(/ \/ /g, "\n")));
+      const planTecnico = bloque("OBJETIVOS DE MOVIMIENTO", lineas(plan.movimiento));
 
       const assess = head + "\nANAMNESIS\nObjetivo: " + (p.goals || "No registrado") + "\n" + Object.keys(ETIQUETAS).filter((k) => p[k]).map((k) => ETIQUETAS[k] + ": " + p[k]).join("\n") + "\n\nOBSERVACIONES POSTURALES (orientaciones, no capacidades)\n" + (postura || "No evaluadas") + bloque("QUÉ COMPROBAR SEGÚN LA POSTURA (orientativo)", z.map((x) => x.title + " — " + x.estado + "; por: " + x.hits.join(", ")).join("\n")) + "\n\nOBSERVACIONES GLOBALES\n" + (obs || "Sin registros descriptivos válidos.") + "\n\nNo evaluados / omitidos: " + (postpone || "Ninguno") + "\nIncompletos: " + (incomplete.map((x) => x.g.id + " " + x.side).join(", ") || "Ninguno") + "\n\nCONTRASTES (respuesta a una modificación, no causa)\n" + (cs || "No realizados") + "\n\nANALÍTICOS CUALITATIVOS\n" + (an || "No realizados") + "\n\nHIPÓTESIS PENDIENTES DE INTERPRETACIÓN\nHipótesis posturales manuales: " + (s.posture.hypotheses || "No registradas") + "\n" + (hypotheses || "Sin hipótesis sustentadas por el registro.") + planTecnico + bloque("EN SALA", lineas(plan.sala)) + "\n\nDECISIONES\n" + decisions + bloque("SEGUIMIENTO", seguimiento);
 
@@ -178,7 +178,7 @@
         + "\n\nLESIONES Y MOLESTIAS\n" + (lesiones || "Nada registrado") + bloque("SÍNTOMAS DURANTE LA VALORACIÓN", sintomas)
         + "\n\nEN QUÉ FIJARTE\n" + (puntos || (tested.length ? "Sin puntos destacados con lo registrado." : "Sin datos suficientes todavía."))
         + "\n\nQUÉ TRABAJAR\n" + (lineas(plan.movimiento) || "Pendiente de que lo defina el profesional.")
-        + bloque(club ? "EN CLASE" : "EN SESIÓN", lineas(plan.sala)) + bloque("EVERY DAY WORK", lineas(plan.edw.replace(/ \/ /g, "\n")))
+        + bloque(club ? "EN CLASE" : "EN SESIÓN", lineas(plan.sala))
         + (club ? "" : bloque("CONTRASTES", cs) + bloque("ANALÍTICOS", s.analytics.map((a) => "- " + (a.name || "Sin prueba") + lado(a.side) + ": " + (a.result || "pendiente") + " · " + semText[a.semaphore].split(" · ")[0]).join("\n")) + bloque("QUEDA POR MIRAR", e.q.map((q) => "- " + nombreClave(q.key)).join("\n")))
         + "\n\nDECISIÓN\n" + (valid ? s.validation.decision + (s.validation.notes ? "\n" + s.validation.notes : "") : "Pendiente de validar.") + bloque("SEGUIMIENTO", seguimiento);
 
@@ -188,10 +188,9 @@
       const athlete = "AXIS · " + info.nombre + " | " + p.service + " | " + info.fecha + "\n" + (info.ficticio ? "CASO DE PRUEBA · datos ficticios\n" : "") + (valid ? "" : "BORRADOR · tu entrenador todavía lo está revisando\n")
         + "\nLO QUE QUIERES CONSEGUIR\n" + (p.goals || "Lo concretamos contigo.")
         + "\n\nCÓMO TE MUEVES HOY\n" + (plan.cliente.trim() ? plan.cliente.trim() + (hallazgos ? "\n\n" : "") : "") + (hallazgos || (plan.cliente.trim() ? "" : "Todavía no hemos terminado de ver cómo te mueves."))
-        + bloque("DONDE MÁS HEMOS VISTO QUE TRABAJAR", e.h.slice(0, 3).map((h) => "- " + (h.cliente || h.title)).join("\n"))
+        + bloque("LO QUE QUEREMOS ENTENDER", e.h.map((h) => "- " + (h.cliente || h.title)).join("\n"))
         + "\n\nTUS LÍNEAS DE TRABAJO\n" + (lineas(plan.movimiento) || "Lo decidimos contigo cuando terminemos de revisar la valoración.")
-        + bloque("TU EVERYDAY WORK", lineas(plan.edw.replace(/ \/ /g, "\n")))
-        + bloque("LIVE IN LOOP", info.proxima ? "Volvemos a evaluarte el " + info.proxima + (info.referente ? ", con " + info.referente : "") + "." : info.referente ? "Tu referente es " + info.referente + "." : "")
+        + bloque("LIVE IN LOOP", info.proxima ? "Nos reunimos contigo el " + info.proxima + (info.referente ? ", con " + info.referente : "") + "." : info.referente ? "Tu referente es " + info.referente + "." : "")
         + "\n\nEsto describe cómo te mueves hoy: es la base de tu plan, no un examen ni un diagnóstico médico. Si algo te molesta, escríbenos y lo vemos.";
       return [assess, coach, athlete];
     }
