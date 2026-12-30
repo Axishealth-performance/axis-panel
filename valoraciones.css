@@ -124,11 +124,6 @@
 .vl-seg small { color:var(--muted); font-size:13px; font-weight:500; }
 .vl-enlace { border:none; background:transparent; color:var(--accent); font:600 13.5px 'Barlow',sans-serif; min-height:42px; padding:6px 8px; cursor:pointer; }
 .vl-enlace:hover:not(:disabled) { text-decoration:underline; }
-.vl-reuniones { display:grid; }
-.vl-reuniones button { display:flex; align-items:center; gap:14px; flex-wrap:wrap; min-height:48px; padding:6px 0; border:none; border-top:1px solid var(--line); background:transparent; text-align:left; font:500 14.5px 'Barlow',sans-serif; color:var(--ink); cursor:pointer; }
-.vl-reuniones button:hover { background:var(--soft); }
-.vl-reuniones span:not(.vl-chip) { color:var(--muted); }
-.vl-reuniones .vl-chip { margin-left:auto; }
 .vl-mas summary { cursor:pointer; font-weight:600; min-height:44px; display:flex; align-items:center; color:var(--accent); }
 .vl-mas summary::before { content:"+"; width:18px; }
 .vl-mas[open] summary::before { content:"–"; }

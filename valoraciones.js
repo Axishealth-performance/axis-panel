@@ -48,6 +48,8 @@
     return s;
   };
 
+  const salir = (caja) => { if (!pendientes.size || window.confirm("Hay cambios sin guardar en una valoración. Si sales ahora se pierden. ¿Salir?")) { pendientes.clear(); caja.api.salir(); } };
+
   /* ---------- piezas ---------- */
   const Btn = ({ tipo = "ghost", ...p }) => h("button", { type: "button", ...p, className: `axis-btn ${tipo} ${p.className || ""}` });
   const Card = ({ titulo, extra, children, className = "" }) => h("div", { className: "vl-card " + className }, (titulo || extra) && h("div", { className: "vl-entre" }, titulo && h("h2", null, titulo), extra), children);
@@ -61,11 +63,11 @@
     h("div", { className: "vl-toques" }, opts.map((o) => { const [v, t] = Array.isArray(o) ? o : [o, o]; const on = value === v; return h("button", { key: v, type: "button", "aria-pressed": on, className: (on ? "on " : "") + (tonos && tonos[v] || ""), onClick: () => onChange(on && nada !== void 0 ? nada : v) }, t); })));
 
   /* ---------- entrada ---------- */
-  function Entrar({ caja }) {
+  function Entrar({ caja, titulo = "Entra para ver las valoraciones", texto = "Contienen datos de salud: solo se ven con el usuario de cada profesional." }) {
     const [email, setEmail] = useState(""), [pw, setPw] = useState(""), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
     const enviar = async (ev) => { ev.preventDefault(); setBusy(true); setMsg(""); try { await caja.api.entrar(email, pw); } catch (e) { setMsg(fallo(e)); setBusy(false); } };
-    return h("div", { className: "vl-page" }, h(Card, { titulo: "Entra para ver las valoraciones", className: "vl-login" },
-      h("p", { className: "vl-gris" }, "Contienen datos de salud: solo se ven con el usuario de cada profesional."),
+    return h("div", { className: "vl-page" }, h(Card, { titulo, className: "vl-login" },
+      h("p", { className: "vl-gris" }, texto),
       h("form", { onSubmit: enviar },
         h(Texto, { label: "Email", type: "email", autoComplete: "username", value: email, onChange: setEmail, required: true }),
         h(Texto, { label: "Contraseña", type: "password", autoComplete: "current-password", value: pw, onChange: setPw, required: true }),
@@ -146,8 +148,6 @@
       } catch (e) { setMsg(`No se ha podido descargar la copia (${fallo(e)}).`); }
     };
     const guardarSeguimiento = (a) => { setDatos((d) => ({ ...d, atletas: d.atletas.map((x) => x.id === a.id ? a : x) })); setPanel(""); };
-    // Reuniones pasadas de fecha y las de los próximos 14 días.
-    const reuniones = datos ? datos.atletas.filter((a) => !a.ficticio && a.proxima_reunion && a.proxima_reunion <= enDias(14) && datos.vals.some((v) => v.atleta_id === a.id)).sort((x, y) => x.proxima_reunion.localeCompare(y.proxima_reunion)) : [];
     const nReales = datos ? datos.vals.filter((v) => { const a = datos.atletas.find((x) => x.id === v.atleta_id); return a && a.ficticio === prueba; }).length : 0;
     return h("div", { className: "vl-page" },
       h("div", { className: "vl-barra" },
@@ -159,18 +159,16 @@
           h(Btn, { onClick: () => setPanel(panel === "biblioteca" ? "" : "biblioteca"), "aria-expanded": panel === "biblioteca" }, "Lista de pruebas"),
           esAdmin && h(Btn, { onClick: () => setPanel(panel === "accesos" ? "" : "accesos"), "aria-expanded": panel === "accesos" }, "Accesos"),
           esAdmin && h(Btn, { onClick: copia, title: "Archivo con todas las valoraciones. Guárdalo en un sitio seguro: lleva datos de salud." }, "Descargar copia"),
-          h(Btn, { onClick: () => { if (!pendientes.size || window.confirm("Hay cambios sin guardar. Si sales ahora se pierden. ¿Salir?")) { pendientes.clear(); caja.api.salir(); } }, title: caja.sesion.user.email }, "Salir"))),
+          h(Btn, { onClick: () => salir(caja), title: caja.sesion.user.email }, "Salir"))),
       msg && h(Nota, { c: "mal" }, msg, " ", h(Btn, { onClick: cargar }, "Reintentar")),
       panel === "nueva" && h(Nueva, { acceso, prueba, atletas: datos ? datos.atletas : [], abrir }),
       panel === "accesos" && esAdmin && h(Accesos, { yo: caja.sesion.user.email }),
       panel === "biblioteca" && h(Biblioteca, { acceso, esAdmin, recargar }),
-      !prueba && reuniones.length > 0 && h(Card, { titulo: "Próximas reuniones" }, h("div", { className: "vl-reuniones" }, reuniones.map((a) => h("button", { key: a.id, type: "button", onClick: () => abrir(datos.vals.find((v) => v.atleta_id === a.id).id) },
-        h("b", null, a.nombre), h("span", null, a.referente || "Sin referente"), h(Chip, { c: a.proxima_reunion < hoy() ? "mal" : "ojo" }, a.proxima_reunion < hoy() ? `Pasada: ${dmy(a.proxima_reunion)}` : a.proxima_reunion === hoy() ? "Hoy" : dmy(a.proxima_reunion)))))),
       !datos ? !msg && h("p", { className: "vl-gris" }, "Cargando…")
         : !grupos.length ? h("div", { className: "vl-vacio" }, nReales ? "Ninguna valoración coincide con la búsqueda." : prueba ? "Todavía no hay casos de prueba. Crea uno para practicar." : "Todavía no hay valoraciones de clientes. Pulsa «Nueva valoración» para empezar.")
           : h("div", { className: "vl-lista" }, grupos.map(({ a, vals }) => h("div", { key: a.id, className: "vl-atleta" },
             h("div", { className: "vl-nombre" }, a.nombre, a.ficticio && h(Chip, { c: "ojo" }, "Caso de prueba"),
-              h("span", { className: "vl-seg" }, h("small", null, [a.referente, a.proxima_reunion && `próxima reunión ${dmy(a.proxima_reunion)}`].filter(Boolean).join(" · ")), h("button", { type: "button", className: "vl-enlace", "aria-expanded": panel === a.id, onClick: () => setPanel(panel === a.id ? "" : a.id) }, "Seguimiento"))),
+              h("span", { className: "vl-seg" }, h("small", null, a.proxima_reunion ? `Próxima reunión: ${dmy(a.proxima_reunion)}${a.referente ? `, con ${a.referente}` : ""}` : a.referente ? `Lo lleva ${a.referente}` : ""), h("button", { type: "button", className: "vl-enlace", "aria-expanded": panel === a.id, onClick: () => setPanel(panel === a.id ? "" : a.id) }, "Seguimiento"))),
             panel === a.id && h("div", { className: "vl-sub" }, h(Seguimiento, { atleta: a, alGuardar: guardarSeguimiento })),
             vals.map((v) => h("div", { key: v.id, className: "vl-fila" },
               h("button", { type: "button", className: "vl-abrir", onClick: () => abrir(v.id) },
@@ -231,24 +229,30 @@
       msg && h(Nota, { c: "mal" }, msg)));
   }
 
-  // Referente y reuniones: van con la persona, no con la valoración, y se cambian aunque esté cerrada.
+  // Quién lleva a la persona y sus reuniones: van con ella, no con la valoración, y se cambian aunque esté cerrada.
+  // Al guardar la próxima reunión, la base de datos crea (o cambia) la tarea de quien la tiene que hacer.
   function Seguimiento({ atleta, alGuardar }) {
-    const [f, setF] = useState({ referente: atleta.referente || "", ultima_reunion: atleta.ultima_reunion || "", proxima_reunion: atleta.proxima_reunion || "" });
+    const de = (a) => ({ referente_id: a.referente_id || "", ultima_reunion: a.ultima_reunion || "", proxima_reunion: a.proxima_reunion || "" });
+    const [f, setF] = useState(de(atleta)), [personas, setPersonas] = useState([]);
     const [msg, setMsg] = useState(null), [busy, setBusy] = useState(false);
+    useEffect(() => { let vivo = true; (async () => { const r = await SB().rpc("axis_personas"); if (vivo) r.error ? setMsg(["mal", `No se ha podido leer el equipo (${fallo(r.error)}).`]) : setPersonas(r.data); })(); return () => { vivo = false; }; }, []);
     const pon = (k) => (v) => { setF({ ...f, [k]: v }); setMsg(null); };
+    const nombre = (personas.find((p) => p.id === f.referente_id) || {}).nombre || "";
     const guardar = async (ev) => {
-      ev.preventDefault(); setBusy(true); setMsg(null);
-      const x = { referente: f.referente.trim(), ultima_reunion: f.ultima_reunion || null, proxima_reunion: f.proxima_reunion || null };
+      ev.preventDefault(); setMsg(null);
+      if (f.proxima_reunion && !f.referente_id) return setMsg(["mal", "Elige quién hace la reunión: a esa persona le llegará la tarea."]);
+      setBusy(true);
+      const x = { referente_id: f.referente_id || null, ultima_reunion: f.ultima_reunion || null, proxima_reunion: f.proxima_reunion || null };
       const r = await SB().from("val_atletas").update(x).eq("id", atleta.id).select("id").maybeSingle();
       setBusy(false);
       if (r.error || !r.data) return setMsg(["mal", `No se ha podido guardar (${r.error ? fallo(r.error) : "ya no existe o no tienes acceso"}).`]);
-      setMsg(["ok", "Seguimiento guardado."]); alGuardar({ ...atleta, ...x });
+      setMsg(["ok", x.proxima_reunion && !atleta.ficticio ? `Guardado. ${nombre} la tiene en sus tareas.` : "Guardado."]); alGuardar({ ...atleta, ...x, referente: nombre });
     };
     return h("form", { onSubmit: guardar }, h("div", { className: "vl-grid tres" },
-      h(Texto, { label: "Profesional referente", value: f.referente, onChange: pon("referente"), list: "vl-profes" }),
+      h(Lista, { label: "Quién lleva el seguimiento", value: f.referente_id, vacio: "Sin asignar", opts: personas.map((p) => [p.id, p.nombre]), onChange: pon("referente_id") }),
       h(Texto, { label: "Última reunión", type: "date", value: f.ultima_reunion, max: hoy(), onChange: pon("ultima_reunion") }),
       h(Texto, { label: "Próxima reunión", type: "date", value: f.proxima_reunion, onChange: pon("proxima_reunion") })),
-      h("datalist", { id: "vl-profes" }, ["Marc", "Erik", "Sergio"].map((n) => h("option", { key: n, value: n }))),
+      h("p", { className: "vl-gris" }, atleta.ficticio ? "Es un caso de prueba: no se crea ninguna tarea." : f.proxima_reunion && nombre ? `${nombre} tendrá la tarea «Reunión con ${atleta.nombre}» para el ${dmy(f.proxima_reunion)}.` : "Si pones una próxima reunión, se crea sola la tarea para quien lleva el seguimiento."),
       h("div", { className: "vl-barra" }, h("button", { className: "axis-btn primary", disabled: busy }, busy ? "Guardando…" : "Guardar seguimiento"), msg && h("span", { role: "status" }, h(Chip, { c: msg[0] }, msg[1]))));
   }
 
@@ -683,5 +687,6 @@
         cliente ? h(Paginas, { datos: cliente }) : h(Papel, { texto, titulo: `Valoración · ${titulos[i]}` })));
   }
 
-  window.AxisValoraciones = { Pestana };
+  // Las piezas las usa también tareas.js.
+  window.AxisValoraciones = { Pestana, piezas: { Btn, Card, Chip, Nota, Texto, Lista, Entrar, dmy, hoy, enDias, fallo, leerTodo, clave, salir } };
 })();

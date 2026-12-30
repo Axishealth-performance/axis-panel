@@ -1844,6 +1844,7 @@ function BonosPorPersona({ payments, creditos, persona, box }) {
 // Menú lateral: grupos y sus apartados (subpestañas).
 const GRUPOS_NAV = [
   { id: "agenda", label: "Agenda", ico: "agenda", items: [["horario", "Horario"]] },
+  { id: "tareas", label: "Tareas", ico: "tareas", items: [["tareas", "Tareas"]] },
   { id: "kpis", label: "KPIs", ico: "kpis", items: [["kpis", "KPIs"]] },
   { id: "economico", label: "Econ\xF3mico", ico: "economico", items: [["stats", "Resumen mensual"], ["caja", "Cobros"], ["cajaapp", "Caja"], ["tarifas", "Tarifas"]] },
   { id: "contabilidad", label: "Contabilidad", ico: "contabilidad", items: [["resumen", "Resumen"], ["conta", "Resultado e IVA"], ["gastos", "Gastos"]] },
@@ -1856,6 +1857,7 @@ const GRUPOS_NAV = [
 // Iconos de línea del menú (heredan el color del texto).
 const ICONOS_NAV = {
   agenda: [["rect", { x: 3, y: 4.5, width: 18, height: 16.5, rx: 2.5 }], ["path", { d: "M3 9.5h18M8 2.5v4M16 2.5v4" }]],
+  tareas: [["rect", { x: 3.5, y: 3.5, width: 17, height: 17, rx: 3 }], ["path", { d: "M8 12.3l2.8 2.8L16 9.5" }]],
   economico: [["path", { d: "M3 20.5h18M6.5 17V11M11.5 17V6.5M16.5 17v-8" }]],
   kpis: [["path", { d: "M3 17l5.5-6 4 3.5L21 6" }], ["path", { d: "M15 6h6v6" }]],
   contabilidad: [["path", { d: "M6 3h9l4 4v14H6z" }], ["path", { d: "M14.5 3v4.5H19M9 12h7M9 16h7" }]],
@@ -3507,6 +3509,8 @@ function AxisPanel() {
   const [paymentsRaw, setPayments] = useState([]);
   // Caja de Axis (Supabase, tiempo real): trae los importes reales; AimHarder, sesiones y bonos.
   const caja = CajaAxis.useCaja();
+  // Tareas del equipo: aquí arriba para que el menú enseñe cuántas tienes pendientes.
+  const tareas = window.AxisTareas ? AxisTareas.useTareas(caja) : null;
   const cajaAplicada = useMemo(() => CajaAxis.aplicar(paymentsRaw, caja.pagos), [paymentsRaw, caja.pagos]);
   const payments = cajaAplicada.payments;
   // Bonos (sesiones) de todos los pagos: la pestaña «Cobros» muestra cuáles quedan por usar.
@@ -4298,7 +4302,8 @@ function AxisPanel() {
         try { ult = JSON.parse(localStorage.getItem("axis-ultima") || "{}")[g.id]; } catch (e) { /* nada */ }
         setTab(ult && GRUPO_DE[ult] === g.id ? ult : g.items[0][0]);
       }
-    }, React.createElement("span", { className: "axis-group-ico" }, React.createElement(IconoNav, { k: g.ico })), React.createElement("span", null, g.label)),
+    }, React.createElement("span", { className: "axis-group-ico" }, React.createElement(IconoNav, { k: g.ico })), React.createElement("span", null, g.label),
+      g.id === "tareas" && tareas && tareas.mias > 0 && React.createElement("span", { className: "axis-num" + (tareas.urgentes ? " ya" : ""), title: tareas.urgentes ? `${tareas.urgentes} para hoy o vencidas` : "Tus tareas pendientes", "aria-label": `${tareas.mias} pendientes` }, tareas.mias)),
       GRUPO_DE[tab] === g.id && g.items.length > 1 && React.createElement("div", { className: "axis-subitems" }, g.items.map(([id, label]) => React.createElement("button", {
         key: id, className: "axis-subitem" + (tab === id ? " on" : ""), "aria-current": tab === id ? "page" : void 0, onClick: () => setTab(id)
       }, label))))))),
@@ -4397,7 +4402,7 @@ function AxisPanel() {
       var _a, _b;
       return /* @__PURE__ */ React.createElement("td", { key: c, style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 700 } }, eur(((_a = payStats.totals[c]) == null ? void 0 : _a.amt) || 0), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", ((_b = payStats.totals[c]) == null ? void 0 : _b.n) || 0, ")"));
     }), /* @__PURE__ */ React.createElement("td", { style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 800 } }, eur(payStats.grand), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", payStats.n, ")"))))), /* @__PURE__ */ React.createElement("p", { style: { fontSize: 12, color: "#5A6B63", marginBottom: 0 } }, '"Creado por" indica qui\xE9n registr\xF3 el cobro, no necesariamente qui\xE9n dio la sesi\xF3n. La columna "Axis" re\xFAne los pagos creados con la cuenta del centro (Axis Health & Performance) o por el administrador: son ingresos del centro y no se suman a Marc, igual que en el Excel del plan financiero.')));
-  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth, sinTarifas: true }), tab === "tarifas" && React.createElement(CajaIntegrada, { month, setMonth, fijo: "tarifas" }), tab === "kpis" && React.createElement(KpisTab, { payments, sessions, caja, nowMin }), (tab === "conta" || tab === "gastos") && React.createElement(ContabilidadTab, { key: tab, payments, areaDe, caja, vista: tab, irASync: () => setTab("sesiones") }), tab === "resumen" && React.createElement(ResumenTab, { payments, caja, irA: setTab }), tab === "gestoria" && React.createElement(GestoriaTab, { payments, areaDe, caja, irASync: () => setTab("sesiones") }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "valoraciones" && (window.AxisValoraciones ? React.createElement(AxisValoraciones.Pestana, { caja }) : React.createElement("p", { style: { padding: 22 } }, "No se ha podido cargar el apartado de valoraciones. Recarga el panel.")), tab === "equipo" && React.createElement(EquipoSalas, { coaches, setCoaches, rooms, setRooms, caja, equipoEstado, invitarCal, setInvitarCal }));
+  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth, sinTarifas: true }), tab === "tarifas" && React.createElement(CajaIntegrada, { month, setMonth, fijo: "tarifas" }), tab === "kpis" && React.createElement(KpisTab, { payments, sessions, caja, nowMin }), (tab === "conta" || tab === "gastos") && React.createElement(ContabilidadTab, { key: tab, payments, areaDe, caja, vista: tab, irASync: () => setTab("sesiones") }), tab === "resumen" && React.createElement(ResumenTab, { payments, caja, irA: setTab }), tab === "gestoria" && React.createElement(GestoriaTab, { payments, areaDe, caja, irASync: () => setTab("sesiones") }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "valoraciones" && (window.AxisValoraciones ? React.createElement(AxisValoraciones.Pestana, { caja }) : React.createElement("p", { style: { padding: 22 } }, "No se ha podido cargar el apartado de valoraciones. Recarga el panel.")), tab === "tareas" && (tareas ? React.createElement(AxisTareas.Pestana, { caja, tareas }) : React.createElement("p", { style: { padding: 22 } }, "No se ha podido cargar el apartado de tareas. Recarga el panel.")), tab === "equipo" && React.createElement(EquipoSalas, { coaches, setCoaches, rooms, setRooms, caja, equipoEstado, invitarCal, setInvitarCal }));
 }
 // ---------- Ajustes › Equipo y salas: personas con su email (se guardan en Supabase) y salas
 const ROLES_EQUIPO = ["Entrenador personal", "Fisioterapeuta", "Nutricionista", "Entrenador personal / Fisio", "Recepción", "Otro"];
