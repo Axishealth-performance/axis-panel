@@ -228,13 +228,14 @@
     });
   }
   function connect(interactive) {
+    if (window.__axisPermiso === false) return; /* entrenador, o panel sin abrir */
     ensureTokenClient();
     if (!tokenClient) { setTimeout(function () { connect(interactive); }, 500); return; }
     if (connecting) return;
     connecting = true;
     if (interactive) setStatus("Conectando…", false);
     var pedir = { prompt: interactive && !hayPermiso() ? "consent" : "" };
-    if (cuentaGuardada()) pedir.hint = cuentaGuardada();
+    pedir.hint = cuentaGuardada() || CUENTA;
     tokenClient.requestAccessToken(pedir);
     setTimeout(function () {
       if (connecting) {
@@ -531,6 +532,7 @@
 
   /* ---------- ciclo completo ---------- */
   async function runCycle() {
+    if (window.__axisPermiso === false) return "sin permiso para el calendario";
     if (busy) return "ya se estaba actualizando";
     if (!accessToken) {
       var map = readMap();
@@ -641,6 +643,7 @@
       setStatus("Conectado · el calendario se actualiza con cada sincronización.", false);
       return true;
     },
+    olvidarCuenta: function () { accessToken = null; tokenExpiresAt = 0; },
     limpiarDuplicados: cleanupDuplicates,
     calendarioId: calId,
     invitando: invitar

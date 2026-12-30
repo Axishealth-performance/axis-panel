@@ -109,32 +109,6 @@
       h("div", { className: "vl-barra" }, h("button", { className: "axis-btn primary", disabled: busy }, busy ? "Guardando…" : tarea ? "Guardar cambios" : "Crear tarea"), h(Btn, { onClick: cancelar }, "Cancelar")));
   }
 
-  function Accesos() {
-    const [lista, setLista] = useState(null), [f, setF] = useState({}), [msg, setMsg] = useState(null), [busy, setBusy] = useState("");
-    const cargar = async () => { const r = await SB().rpc("tar_estado_accesos"); r.error ? setMsg(["mal", `No se han podido leer los accesos (${fallo(r.error)}).`]) : setLista(r.data); };
-    useEffect(() => { cargar(); }, []);
-    const guardar = async (p) => {
-      const email = String(f[p.persona_id] === void 0 ? p.email : f[p.persona_id]).trim().toLowerCase();
-      if (!email && p.email && !window.confirm(`¿Quitar el acceso de ${p.nombre} a las tareas? Sus tareas se conservan.`)) return;
-      setBusy(p.persona_id); setMsg(null);
-      const r = email ? await SB().from("axis_tareas_acceso").upsert({ persona_id: p.persona_id, email }) : await SB().from("axis_tareas_acceso").delete().eq("persona_id", p.persona_id);
-      setBusy("");
-      if (r.error) return setMsg(["mal", r.error.code === "23505" ? "Ese email ya lo usa otra persona." : r.error.code === "23514" ? "Ese email no parece válido." : `No se ha podido guardar (${fallo(r.error)}).`]);
-      setMsg(["ok", email ? `Guardado: ${p.nombre} entra con ${email}.` : `${p.nombre} ya no tiene acceso.`]);
-      setF((x) => { const y = { ...x }; delete y[p.persona_id]; return y; }); cargar();
-    };
-    return h(Card, { titulo: "Quién puede entrar" },
-      h("p", { className: "vl-gris" }, "Pon el email con el que entra cada persona. Así el panel sabe cuáles son sus tareas. Este permiso es solo para las tareas: no deja ver la Caja ni las valoraciones."),
-      lista && h("div", null, lista.map((p) => {
-        const v = f[p.persona_id] === void 0 ? p.email : f[p.persona_id];
-        return h("div", { key: p.persona_id, className: "vl-fila tr-acceso" }, h("b", null, p.nombre),
-          h("input", { className: "axis-input", type: "email", value: v, placeholder: "Sin acceso", "aria-label": `Email de ${p.nombre}`, onChange: (e) => setF({ ...f, [p.persona_id]: e.target.value }) }),
-          v.trim().toLowerCase() !== p.email ? h(Btn, { tipo: "primary", disabled: busy === p.persona_id, onClick: () => guardar(p) }, v.trim() ? "Guardar" : "Quitar acceso")
-            : p.email && (p.tiene_usuario ? h(Chip, { c: "ok" }, "Puede entrar") : h(Chip, { c: "ojo" }, "Falta crear su usuario en Supabase")));
-      })),
-      msg && h(Nota, { c: msg[0] }, msg[1]));
-  }
-
   // Al terminar una reunión: apuntar la siguiente, que se convierte en otra tarea para la misma persona.
   function Siguiente({ tarea, cerrar, cargar }) {
     const [dia, setDia] = useState(""), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
@@ -154,7 +128,7 @@
     if (!d.uid) return caja.estado === "cargando" ? h("div", { className: "vl-page" }, h("p", { className: "vl-gris" }, "Cargando…")) : h(Entrar, { caja, titulo: "Entra para ver tus tareas", texto: "Con tu usuario, el panel sabe cuáles son las tuyas." });
     if (d.st === "cargando") return h("div", { className: "vl-page" }, h("p", { className: "vl-gris" }, "Cargando…"));
     if (d.st === "error") return h("div", { className: "vl-page" }, h(Nota, { c: "mal" }, `No se han podido abrir las tareas (${d.msg}).`), h("div", null, h(Btn, { onClick: d.cargar }, "Reintentar")));
-    if (d.st === "no") return h("div", { className: "vl-page" }, h(Nota, { c: "ojo" }, `El usuario ${caja.sesion.user.email} todavía no tiene acceso a las tareas. Pide a un administrador que te añada en Tareas, botón «Accesos».`), h("div", null, h(Btn, { onClick: () => caja.api.salir() }, "Entrar con otro usuario")));
+    if (d.st === "no") return h("div", { className: "vl-page" }, h(Nota, { c: "ojo" }, `El usuario ${caja.sesion.user.email} todavía no tiene acceso a las tareas. Pide a un administrador que te lo dé en Ajustes › Accesos.`), h("div", null, h(Btn, { onClick: () => caja.api.salir() }, "Entrar con otro usuario")));
     return h(Tablero, { caja, d });
   }
 
@@ -162,7 +136,7 @@
     const [quien, setQuien] = useState(d.yo ? "mias" : "todas"); // mias | todas
     const [persona, setPersona] = useState(""), [proyecto, setProyecto] = useState(""), [busca, setBusca] = useState("");
     const [hechas, setHechas] = useState(false);
-    const [panel, setPanel] = useState(""); // nueva | accesos | id de la tarea abierta
+    const [panel, setPanel] = useState(""); // nueva | id de la tarea abierta
     const [msg, setMsg] = useState(""), [ultima, setUltima] = useState(null), [creada, setCreada] = useState("");
     const [enCurso, setEnCurso] = useState({}); // id → hecha: se ve al instante, antes de que responda Supabase
     const mias = quien === "mias" && !!d.yo;
@@ -228,10 +202,9 @@
         !mias && h("select", { className: "axis-input vl-corto", "aria-label": "Persona", value: persona, onChange: (e) => setPersona(e.target.value) }, h("option", { value: "" }, "Todo el equipo"), d.personas.map((p) => h("option", { key: p.id, value: p.id }, p.nombre)), h("option", { value: "nadie" }, "Sin asignar")),
         proyectos.length > 0 && h("select", { className: "axis-input vl-corto", "aria-label": "Proyecto", value: proyecto, onChange: (e) => setProyecto(e.target.value) }, h("option", { value: "" }, "Todos los proyectos"), proyectos.map((p) => h("option", { key: p, value: p }, p))),
         h("input", { className: "axis-input vl-busca tr-busca", type: "search", placeholder: "Buscar tarea", "aria-label": "Buscar tarea", value: busca, onChange: (e) => setBusca(e.target.value) }),
-        h("span", { className: "vl-der" }, d.rol === "admin" && h(Btn, { "aria-expanded": panel === "accesos", onClick: () => setPanel(panel === "accesos" ? "" : "accesos") }, "Accesos"), h(Btn, { title: caja.sesion.user.email, onClick: () => salir(caja) }, "Salir"))),
+        h("span", { className: "vl-der" }, h(Btn, { title: caja.sesion.user.email, onClick: () => salir(caja) }, "Salir"))),
       (msg || d.aviso) && h(Nota, { c: "mal" }, msg || d.aviso, " ", h(Btn, { onClick: () => { setMsg(""); d.cargar(); } }, "Actualizar")),
-      !d.yo && h(Nota, { c: "ojo" }, "Tu usuario no está unido a ninguna persona del equipo, así que ves las tareas de todos. Pon tu email en «Accesos» para tener las tuyas."),
-      panel === "accesos" && d.rol === "admin" && h(Accesos),
+      !d.yo && h(Nota, { c: "ojo" }, "Tu usuario no está unido a ninguna persona del equipo, así que ves las tareas de todos. Pon tu email en Ajustes › Accesos para tener las tuyas."),
       panel === "nueva" && h(Card, { titulo: "Nueva tarea" }, h(Formulario, { datos: d, alTerminar: alCrear, cancelar: () => setPanel("") })),
       h("div", { role: "status", className: "tr-estado" },
         creada && h(Nota, { c: "ok" }, creada),

@@ -102,7 +102,7 @@
     if (!uid) return caja.estado === "cargando" ? h("div", { className: "vl-page" }, h("p", { className: "vl-gris" }, "Cargando…")) : h(Entrar, { caja });
     if (acceso.st === "cargando") return h("div", { className: "vl-page" }, h("p", { className: "vl-gris" }, "Cargando…"));
     if (acceso.st === "error") return h("div", { className: "vl-page" }, h(Nota, { c: "mal" }, `No se han podido abrir las valoraciones (${acceso.msg}).`), h("div", null, h(Btn, { onClick: () => setIntento((n) => n + 1) }, "Reintentar")));
-    if (acceso.st === "no") return h("div", { className: "vl-page" }, h(Nota, { c: "ojo" }, `El usuario ${caja.sesion.user.email} no tiene acceso a las valoraciones. Pide a un administrador que te lo dé.`), h("div", null, h(Btn, { onClick: () => caja.api.salir() }, "Entrar con otro usuario")));
+    if (acceso.st === "no") return h("div", { className: "vl-page" }, h(Nota, { c: "ojo" }, `El usuario ${caja.sesion.user.email} no tiene acceso a las valoraciones. Pide a un administrador que te lo dé en Ajustes › Accesos.`), h("div", null, h(Btn, { onClick: () => caja.api.salir() }, "Entrar con otro usuario")));
     return abierta ? h(Editor, { key: abierta, id: abierta, acceso, volver: () => setAbierta(null) }) : h(Listado, { caja, acceso, abrir: setAbierta, recargar: () => setIntento((n) => n + 1) });
   }
 
@@ -111,7 +111,7 @@
     const [datos, setDatos] = useState(null); // { atletas, vals }
     const [msg, setMsg] = useState("");
     const [busca, setBusca] = useState(""), [estado, setEstado] = useState(""), [prueba, setPrueba] = useState(false);
-    const [panel, setPanel] = useState(""); // nueva | accesos | biblioteca | id de la persona cuyo seguimiento se edita
+    const [panel, setPanel] = useState(""); // nueva | biblioteca | id de la persona cuyo seguimiento se edita
     const esAdmin = acceso.rol === "admin";
     const cargar = useCallback(async () => {
       try {
@@ -157,12 +157,10 @@
         h("select", { className: "axis-input vl-corto", "aria-label": "Estado", value: estado, onChange: (e) => setEstado(e.target.value) }, h("option", { value: "" }, "Todas"), h("option", { value: "borrador" }, "Borradores"), h("option", { value: "cerrada" }, "Cerradas")),
         h("span", { className: "vl-der" },
           h(Btn, { onClick: () => setPanel(panel === "biblioteca" ? "" : "biblioteca"), "aria-expanded": panel === "biblioteca" }, "Lista de pruebas"),
-          esAdmin && h(Btn, { onClick: () => setPanel(panel === "accesos" ? "" : "accesos"), "aria-expanded": panel === "accesos" }, "Accesos"),
           esAdmin && h(Btn, { onClick: copia, title: "Archivo con todas las valoraciones. Guárdalo en un sitio seguro: lleva datos de salud." }, "Descargar copia"),
           h(Btn, { onClick: () => salir(caja), title: caja.sesion.user.email }, "Salir"))),
       msg && h(Nota, { c: "mal" }, msg, " ", h(Btn, { onClick: cargar }, "Reintentar")),
       panel === "nueva" && h(Nueva, { acceso, prueba, atletas: datos ? datos.atletas : [], abrir }),
-      panel === "accesos" && esAdmin && h(Accesos, { yo: caja.sesion.user.email }),
       panel === "biblioteca" && h(Biblioteca, { acceso, esAdmin, recargar }),
       !datos ? !msg && h("p", { className: "vl-gris" }, "Cargando…")
         : !grupos.length ? h("div", { className: "vl-vacio" }, nReales ? "Ninguna valoración coincide con la búsqueda." : prueba ? "Todavía no hay casos de prueba. Crea uno para practicar." : "Todavía no hay valoraciones de clientes. Pulsa «Nueva valoración» para empezar.")
@@ -289,26 +287,6 @@
           h("p", { className: "vl-gris" }, "Sale con: " + M.P.flatMap((f) => f.opts.map((o) => `${f.label}: ${o}`)).filter((x) => z.match.test(x)).join(" · ")), h("p", { className: "vl-gris" }, "Mirar en: " + z.g.map((id) => M.prueba(id).name).join(", ")))))),
       msg && h(Nota, { c: "mal" }, msg),
       esAdmin && cambiada && h("div", { className: "vl-barra" }, h(Btn, { tipo: "primary", disabled: busy || !comunes.length, onClick: guardar }, busy ? "Guardando…" : "Guardar la lista"), h(Btn, { onClick: () => { setLista(M.A); setComunes(M.G.filter((g) => g.core).map((g) => g.id)); setMsg(""); } }, "Descartar cambios"), !comunes.length && h("span", { className: "vl-gris" }, "Tiene que haber al menos una común.")));
-  }
-
-  function Accesos({ yo }) {
-    const [lista, setLista] = useState(null), [f, setF] = useState({ nombre: "", email: "", rol: "coach" }), [msg, setMsg] = useState("");
-    const cargar = async () => { const r = await SB().rpc("val_estado_accesos"); r.error ? setMsg(`No se han podido leer los accesos (${fallo(r.error)}).`) : setLista(r.data); };
-    useEffect(() => { cargar(); }, []);
-    const hacer = async (p, bien) => { const r = await p; if (r.error) return setMsg(`No se ha podido guardar (${fallo(r.error)}).`); setMsg(""); if (bien) bien(); cargar(); };
-    const dar = (ev) => { ev.preventDefault(); hacer(SB().from("val_acceso").upsert({ email: f.email.trim().toLowerCase(), nombre: f.nombre.trim(), rol: f.rol }), () => setF({ nombre: "", email: "", rol: "coach" })); };
-    return h(Card, { titulo: "Quién puede entrar" },
-      h("p", { className: "vl-gris" }, "Este permiso es solo para las valoraciones: no da acceso a la Caja. Tú entras por ser administrador de la Caja. Quien entra ve y edita todas las valoraciones; solo un administrador puede eliminarlas."),
-      lista && (lista.length ? h("div", { className: "vl-lista" }, lista.map((a) => h("div", { key: a.email, className: "vl-fila vl-acceso" },
-        h("b", null, a.nombre || corto(a.email)), h("span", null, a.email), h(Chip, { c: "ok" }, a.rol === "admin" ? "Administrador" : "Profesional"),
-        !a.tiene_usuario && h(Chip, { c: "ojo" }, "Falta crear su usuario en Supabase"),
-        a.email !== String(yo).toLowerCase() && h("button", { type: "button", className: "vl-quitar", onClick: () => window.confirm(`¿Quitar el acceso a ${a.nombre || a.email}?`) && hacer(SB().from("val_acceso").delete().eq("email", a.email)) }, "Quitar")))) : h("p", null, "Nadie más tiene acceso todavía.")),
-      h("form", { onSubmit: dar }, h("div", { className: "vl-grid tres" },
-        h(Texto, { label: "Nombre", value: f.nombre, onChange: (v) => setF({ ...f, nombre: v }), required: true }),
-        h(Texto, { label: "Email con el que entra", type: "email", value: f.email, onChange: (v) => setF({ ...f, email: v }), required: true }),
-        h(Lista, { label: "Permiso", value: f.rol, opts: [["coach", "Profesional"], ["admin", "Administrador"]], onChange: (v) => setF({ ...f, rol: v }) })),
-        h("div", null, h("button", { className: "axis-btn primary" }, "Dar acceso"))),
-      msg && h(Nota, { c: "mal" }, msg));
   }
 
   /* ---------- editor ---------- */

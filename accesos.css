@@ -1,0 +1,22 @@
+@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap');
+/* Entrada al panel y Ajustes › Accesos. Se apoya en valoraciones.css (.vl-*). */
+.ac-puerta { min-height:100vh; box-sizing:border-box; background:#0A0A0A; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:14px; padding:24px 0;
+  --ink:#12211B; --muted:#5A6B63; --line:#DDE4E0; --soft:#EDF1EF; --field:#C9D2CD; --accent:#2F6F6D; font-family:'Barlow',system-ui,sans-serif; color:var(--ink); }
+.ac-puerta > img { width:170px; height:auto; }
+.ac-puerta .vl-page { width:100%; max-width:480px; box-sizing:border-box; }
+.ac-puerta .vl-card { max-width:none; }
+.ac-puerta .axis-input { width:100%; box-sizing:border-box; border:1px solid var(--field); border-radius:12px; padding:0 13px; font:400 16px 'Barlow',sans-serif; color:var(--ink); background:#fff; }
+.ac-puerta .axis-btn { border:1px solid var(--line); border-radius:999px; padding:0 18px; font:600 14.5px 'Barlow',sans-serif; background:#fff; color:var(--ink); cursor:pointer; }
+.ac-puerta .axis-btn.primary { background:#12211B; border-color:#12211B; color:#fff; }
+.ac-puerta .axis-btn:focus-visible, .ac-puerta .axis-input:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.ac-perfiles, .ac-pasos { font-size:14.5px; line-height:1.5; }
+.ac-pasos { margin:4px 0 0; padding-left:22px; }
+.ac-pasos a { color:var(--accent); font-weight:600; }
+.ac-fila { flex-wrap:wrap; padding:9px 0; }
+.ac-fila > b { width:150px; }
+.vl-page .ac-fila select.axis-input { width:150px; }
+.vl-page .ac-fila input.axis-input { width:270px; max-width:100%; }
+.ac-google { padding-bottom:0; margin-bottom:18px; }
+.axis-group.axis-salir { margin-top:14px; border-top:1px solid rgba(255,255,255,.12); border-radius:0 0 10px 10px; }
+@media (max-width:900px) { .axis-group.axis-salir { margin-top:0; border-top:none; border-radius:10px; } }
+@media (max-width:640px) { .ac-fila > b { width:100%; } .vl-page .ac-fila input.axis-input { width:100%; } }

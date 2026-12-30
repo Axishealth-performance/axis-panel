@@ -344,6 +344,9 @@
   const CLAVE_PERMISO = "axis-drive-permiso4";
   function hayPermiso() { try { return localStorage.getItem(CLAVE_PERMISO) === "1"; } catch (e) { return false; } }
   const CLAVE_CUENTA = "axis-google-cuenta"; // la cuenta de Google usada: sin ella Google pregunta «Selecciona una cuenta» en cada recarga
+  const CUENTA_AXIS = "theaxistraining@gmail.com"; // la del calendario del centro (ver gcal.js)
+  // Olvida la cuenta elegida: la próxima vez Google vuelve a preguntar con cuál entrar.
+  function olvidarCuenta() { token = null; caduca = 0; try { [CLAVE_PERMISO, CLAVE_CUENTA, "axis-gcal-permiso4"].forEach((k) => localStorage.removeItem(k)); } catch (e) { /* nada */ } }
   const cuentaGuardada = () => { try { return localStorage.getItem(CLAVE_CUENTA) || ""; } catch (e) { return ""; } };
   function pedirToken(interactivo) {
     return new Promise((ok, mal) => {
@@ -363,7 +366,7 @@
         },
         error_callback: (e) => mal(new Error(e && e.type === "popup_failed_to_open" ? "El navegador ha bloqueado la ventana de Google: permite las ventanas emergentes de esta página y pulsa «Sincronizar ahora» otra vez." : e && e.type === "popup_closed" ? "Se cerró la ventana de Google antes de aceptar los permisos. Pulsa «Sincronizar ahora» otra vez y acepta (Drive y Calendar)." : "No se ha podido pedir el permiso de Google" + (e && e.type ? " (" + e.type + ")" : "") + ". Pulsa «Sincronizar ahora» otra vez."))
       });
-      tc.requestAccessToken({ prompt: interactivo && !hayPermiso() ? "select_account" : "", ...(cuentaGuardada() ? { hint: cuentaGuardada() } : {}) }); // al pulsar a mano, deja elegir la cuenta de Google de cada persona
+      tc.requestAccessToken({ prompt: interactivo && !hayPermiso() ? "select_account" : "", hint: cuentaGuardada() || CUENTA_AXIS }); // al pulsar a mano, propone la cuenta de Axis y deja elegir otra
     });
   }
   async function drive(ruta, params, binario) {
@@ -530,6 +533,12 @@
 
   async function sincronizarGastos(sb, usuario, estado) {
     estado("Buscando facturas en Drive…");
+    // Una cuenta sin acceso a la carpeta no da error al listarla: parecería que no hay facturas nuevas.
+    try { await drive("files/" + RAIZ_FACTURAS, { fields: "id" }); } catch (e) {
+      if (!/^Drive 404/.test(e.message)) throw e;
+      const cuenta = cuentaGuardada(); olvidarCuenta();
+      throw new Error(`la cuenta de Google ${cuenta || "elegida"} no tiene acceso a la carpeta de facturas. No se ha cambiado nada. Pulsa «Sincronizar ahora» y entra con una que sí lo tenga, o comparte la carpeta con ella`);
+    }
     const archivos = await archivosDeGastos();
     const ex = await sb.from("conta_gastos").select("id,archivo_url,factura,proveedor,concepto,total_cents,creado_por,created_at,updated_at");
     if (ex.error) throw new Error("No se han podido leer los gastos: " + ex.error.message);
@@ -584,5 +593,5 @@
     return { revisados: archivos.length, nuevas, revisar, omitidas, quitadas };
   }
 
-  return { parseFactura, parseEmitida, sincronizar, conectar: pedirToken, tokenActual: () => (token && Date.now() < caduca ? { token, caduca } : null), hayPermiso, textoPdf, numero, importes, fechaDe, CATEGORIAS };
+  return { parseFactura, parseEmitida, sincronizar, olvidarCuenta, conectar: pedirToken, tokenActual: () => (token && Date.now() < caduca ? { token, caduca } : null), hayPermiso, textoPdf, numero, importes, fechaDe, CATEGORIAS };
 });

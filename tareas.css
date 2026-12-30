@@ -29,12 +29,9 @@
 .tr-datos { margin-left:auto; display:flex; align-items:center; gap:7px; flex-wrap:wrap; font-size:13.5px; }
 .tr-tarea.hecha .tr-abrir b { color:var(--muted); text-decoration:line-through; }
 .tr-pie { justify-content:space-between; margin-top:10px; }
-.tr-acceso { flex-wrap:wrap; padding:9px 0; }
-.tr-acceso b { width:160px; }
 .vl-page .tr-busca { width:200px; }
-.vl-page .tr-acceso .axis-input { width:290px; max-width:100%; }
 /* número de tareas pendientes en el menú */
 .axis-num { margin-left:auto; min-width:20px; padding:1px 6px; border-radius:999px; background:rgba(255,255,255,.18); color:#fff; font:700 12px/18px 'Barlow',sans-serif; text-align:center; box-sizing:border-box; }
 .axis-num.ya { background:#C4483A; }
-@media (max-width:640px) { .tr-datos { margin-left:0; flex-basis:100%; } .tr-acceso b { width:100%; } }
+@media (max-width:640px) { .tr-datos { margin-left:0; flex-basis:100%; } }
 @media (prefers-reduced-motion:reduce) { .tr-check i { transition:none; } }

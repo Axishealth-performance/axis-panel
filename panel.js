@@ -1852,10 +1852,11 @@ const GRUPOS_NAV = [
   { id: "equipo", label: "Equipo", ico: "equipo", items: [["personas", "Por persona"], ["objetivos", "Objetivos"]] },
   { id: "gestion", label: "Clientes y bonos", ico: "gestion", items: [["gestion", "Gesti\xF3n"]] },
   { id: "valoraciones", label: "Valoraciones", ico: "valoraciones", items: [["valoraciones", "Valoraciones"]] },
-  { id: "ajustes", label: "Ajustes", ico: "ajustes", items: [["sesiones", "Sincronizaci\xF3n"], ["equipo", "Equipo y salas"]] }
+  { id: "ajustes", label: "Ajustes", ico: "ajustes", items: [["sesiones", "Sincronizaci\xF3n"], ["equipo", "Equipo y salas"], ["accesos", "Accesos"]] }
 ];
 // Iconos de línea del menú (heredan el color del texto).
 const ICONOS_NAV = {
+  salir: [["path", { d: "M14 4H6.5A1.5 1.5 0 0 0 5 5.5v13A1.5 1.5 0 0 0 6.5 20H14M10 12h10.5M17 8.5l3.5 3.5-3.5 3.5" }]],
   agenda: [["rect", { x: 3, y: 4.5, width: 18, height: 16.5, rx: 2.5 }], ["path", { d: "M3 9.5h18M8 2.5v4M16 2.5v4" }]],
   tareas: [["rect", { x: 3.5, y: 3.5, width: 17, height: 17, rx: 3 }], ["path", { d: "M8 12.3l2.8 2.8L16 9.5" }]],
   economico: [["path", { d: "M3 20.5h18M6.5 17V11M11.5 17V6.5M16.5 17v-8" }]],
@@ -1869,6 +1870,8 @@ const ICONOS_NAV = {
 };
 const IconoNav = ({ k }) => React.createElement("svg", { viewBox: "0 0 24 24", width: 19, height: 19, fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
   (ICONOS_NAV[k] || []).map(([tag, at], i) => React.createElement(tag, { key: i, ...at })));
+// Lo que ve un entrenador (el resto ni se le descarga: ver accesos.js y la función «agenda» de Supabase).
+const GRUPOS_ENTRENADOR = ["agenda", "tareas", "valoraciones"];
 const GRUPO_DE = Object.fromEntries(GRUPOS_NAV.flatMap((g) => g.items.map(([id]) => [id, g.id])));
 function CajaIntegrada({ month, setMonth, fijo, sinTarifas }) {
   const caja = CajaApp.useCaja();
@@ -3479,14 +3482,17 @@ function GestionTab({ payments, sessions, coaches, nowMin }) {
 
 const AUTO_SYNC_HORAS = 3;
 let AUTO_SYNC_INTENTADO = false;
-function AxisPanel() {
+function AxisPanel({ perfil }) {
+  const entrenador = perfil === "entrenador";
+  const gruposNav = entrenador ? GRUPOS_NAV.filter((g) => GRUPOS_ENTRENADOR.includes(g.id)) : GRUPOS_NAV;
   const [coaches, setCoaches] = useState(DEFAULT_COACHES);
   const [rooms, setRooms] = useState(DEFAULT_ROOMS);
   const [sessions, setSessions] = useState([]);
   const [date, setDate] = useState(todayISO());
-  const [tab, setTabRaw] = useState(() => {
+  const [tabElegida, setTabRaw] = useState(() => {
     try { const t = localStorage.getItem("axis-tab"); return t && GRUPO_DE[t] ? t : "horario"; } catch (e) { return "horario"; }
   });
+  const tab = gruposNav.some((g) => g.id === GRUPO_DE[tabElegida]) ? tabElegida : "horario";
   const setTab = (t) => {
     setTabRaw(t);
     try { localStorage.setItem("axis-tab", t); const u = JSON.parse(localStorage.getItem("axis-ultima") || "{}"); u[GRUPO_DE[t]] = t; localStorage.setItem("axis-ultima", JSON.stringify(u)); } catch (e) { /* sin guardar */ }
@@ -3531,7 +3537,11 @@ function AxisPanel() {
   const [syncKey, setSyncKey] = useState("");
   useEffect(() => {
     (async () => {
-      const savedCoaches = await loadKey("axis-coaches", DEFAULT_COACHES);
+      let savedCoaches = await loadKey("axis-coaches", DEFAULT_COACHES);
+      if (entrenador) {
+        const r = await window.__cajaSb.rpc("axis_personas").then((x) => x, () => ({ error: true }));
+        if (!r.error && r.data && r.data.length) savedCoaches = r.data.map((p) => ({ ...(savedCoaches.find((c) => c.id === p.id) || { role: "Entrenador personal", email: "" }), id: p.id, name: p.nombre, color: p.color }));
+      }
       const faltan = DEFAULT_COACHES.filter((d) => !savedCoaches.some((c) => c.id === d.id));
       setCoaches(faltan.length ? [...savedCoaches, ...faltan] : savedCoaches);
       const savedRooms = await loadKey("axis-rooms", DEFAULT_ROOMS);
@@ -3539,6 +3549,7 @@ function AxisPanel() {
       setRooms(roomsAntiguas ? DEFAULT_ROOMS : savedRooms);
       const savedSessions = await loadKey("axis-sessions", []);
       setSessions(idsUnicos((roomsAntiguas ? savedSessions.map((s) => LEGACY_ROOM_MAP[s.roomId] ? { ...s, roomId: LEGACY_ROOM_MAP[s.roomId] } : s) : savedSessions).map((s) => ({ ...s }))));
+      if (entrenador) return setLoaded(true); // sin cobros ni conexión con AimHarder
       const storedPay = await loadKey("axis-payments", null);
       setPayments(storedPay && storedPay.length ? storedPay : PAYMENTS_SEED);
       setAutoSyncUrl(await loadKey("axis-autosync-url", ""));
@@ -3638,18 +3649,26 @@ function AxisPanel() {
     if (loaded) saveKey("axis-sessions", sessions);
   }, [sessions, loaded]);
   useEffect(() => {
-    if (loaded) saveKey("axis-payments", paymentsRaw);
+    if (loaded && !entrenador) saveKey("axis-payments", paymentsRaw);
   }, [paymentsRaw, loaded]);
   useEffect(() => {
     if (loaded && autoSyncUrl) saveKey("axis-autosync-url", autoSyncUrl);
   }, [autoSyncUrl, loaded]);
   useEffect(() => {
-    if (loaded) saveKey("axis-sync-key", syncKey);
+    if (loaded && !entrenador) saveKey("axis-sync-key", syncKey);
   }, [syncKey, loaded]);
   // Lee los datos sincronizados. Plan A: la API de GitHub (siempre al día, pero
   // limitada a 60 lecturas/hora por conexión). Plan B si falla o se agota: el
   // fichero "raw" del mismo Gist, sin límite (puede ir unos minutos por detrás).
   async function leerDatosSincronizados() {
+    if (entrenador) {
+      const r = await window.__cajaSb.functions.invoke("agenda", { method: "POST" });
+      if (r.error) {
+        const d = await (r.error.context && r.error.context.json ? r.error.context.json().catch(() => null) : null);
+        throw new Error(d && d.error || "sin conexión");
+      }
+      return { json: r.data, planB: false, externos: null };
+    }
     const url = autoSyncUrl.trim();
     const rawGuardada = await loadKey("axis-gist-raw", "");
     try {
@@ -3685,9 +3704,30 @@ function AxisPanel() {
       return { json: await rawRes.json(), planB: true, externos: null };
     }
   }
+  // La dirección y la clave de la sincronización viven también en Supabase: así quien entra con permiso
+  // para verlo todo no tiene que pegarlas, y la agenda de los entrenadores sabe de dónde leer.
+  // Las guarda el panel de un administrador cuando acaba de leer bien con ellas.
+  const conexionRef = useRef(false);
+  const [conexionTraida, setConexionTraida] = useState(false);
+  async function guardarConexion() {
+    if (conexionRef.current || perfil !== "todo" || caja.rol !== "admin") return;
+    conexionRef.current = true;
+    const r = await window.__cajaSb.rpc("axis_conexion_guardar", { p_url: autoSyncUrl.trim(), p_raw: await loadKey("axis-gist-raw", ""), p_clave: syncKey.trim() });
+    if (r.error) conexionRef.current = false;
+  }
+  useEffect(() => { if (loaded && syncedAtMs) guardarConexion(); }, [perfil, caja.rol, loaded, syncedAtMs]);
+  useEffect(() => {
+    if (!loaded || perfil !== "todo" || autoSyncUrl.trim() && syncKey.trim()) return;
+    window.__cajaSb.rpc("axis_conexion_leer").then((r) => {
+      const c = !r.error && r.data && r.data[0];
+      if (!c) return;
+      if (!syncKey.trim() && c.clave) setSyncKey(c.clave);
+      if (!autoSyncUrl.trim()) { setAutoSyncUrl(c.url); setConexionTraida(true); }
+    }, () => {});
+  }, [perfil, loaded]);
   // Devuelve true si los datos cargados son los de la sincronización recién lanzada.
   async function handleAutoSync(silent, realStarted) {
-    if (!autoSyncUrl.trim()) return false;
+    if (!autoSyncUrl.trim() && !entrenador) return false;
     if (!silent) setAutoSyncState({ status: "sync", msg: "Descargando datos actualizados\u2026" });
     try {
       const { json, planB, externos } = await leerDatosSincronizados();
@@ -3773,12 +3813,13 @@ function AxisPanel() {
         msg += descuadres.length ? ` \u26A0\uFE0F DESCUADRE con AimHarder (${descuadres.join("; ")}). No uses las cifras y avisa.` : " \u2705 Verificado: pagos y asistencias coinciden con lo le\xEDdo de AimHarder.";
       }
       if (planB) msg += " (Le\xEDdo por la v\xEDa de reserva de GitHub: puede ir unos minutos por detr\xE1s.)";
+      guardarConexion();
       setSyncedAtMs(syncedAt ? syncedAt.getTime() : null);
       setAutoSyncState({ status: descuadres.length ? "error" : enTiempoReal || !realStarted ? "done" : "error", msg });
       return !!enTiempoReal;
     } catch (e) {
       // Si falla la lectura NO se toca nada: el panel sigue con lo último que tenía guardado.
-      setAutoSyncState({ status: "error", msg: `No se han podido leer los datos sincronizados (${e.message}). El panel sigue mostrando los \xFAltimos que ten\xEDa guardados. Comprueba la conexi\xF3n y la URL.` });
+      setAutoSyncState({ status: "error", msg: `No se han podido leer los datos sincronizados (${e.message}). El panel sigue mostrando los \xFAltimos que ten\xEDa guardados.${entrenador ? "" : " Comprueba la conexi\xF3n y la URL."}` });
       return false;
     }
   }
@@ -3861,8 +3902,8 @@ function AxisPanel() {
     }
   }
   useEffect(() => {
-    if (loaded && autoSyncUrl.trim()) handleAutoSync(true);
-  }, [loaded]);
+    if (loaded && (autoSyncUrl.trim() || entrenador)) handleAutoSync(true);
+  }, [loaded, conexionTraida]);
   // Si al abrir los datos tienen más de AUTO_SYNC_HORAS y este portátil tiene la
   // clave, se lanza una sincronización real sola (una vez por apertura).
   useEffect(() => {
@@ -4286,15 +4327,15 @@ function AxisPanel() {
       React.createElement("button", {
         type: "button",
         className: "axis-syncbtn" + (autoSyncState.status === "sync" ? " girando" : ""),
-        title: autoSyncState.status === "sync" ? "Sincronizando…" : syncRapido === "ok" ? "Sincronizado" : "Sincronizar ahora (AimHarder, Drive y calendario)",
-        "aria-label": "Sincronizar ahora",
-        disabled: !autoSyncUrl.trim() || autoSyncState.status === "sync",
-        onClick: () => handleRealSync(true)
+        title: autoSyncState.status === "sync" ? "Sincronizando…" : syncRapido === "ok" ? "Sincronizado" : entrenador ? "Actualizar la agenda" : "Sincronizar ahora (AimHarder, Drive y calendario)",
+        "aria-label": entrenador ? "Actualizar la agenda" : "Sincronizar ahora",
+        disabled: !autoSyncUrl.trim() && !entrenador || autoSyncState.status === "sync",
+        onClick: () => entrenador ? handleAutoSync(false) : handleRealSync(true)
       }, React.createElement("svg", { viewBox: "0 0 24 24", width: 18, height: 18, fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
         React.createElement("path", { d: "M20 11a8 8 0 0 0-14.3-4.6L4 8.5" }), React.createElement("path", { d: "M4 4v4.5h4.5" }), React.createElement("path", { d: "M4 13a8 8 0 0 0 14.3 4.6l1.7-2.1" }), React.createElement("path", { d: "M20 20v-4.5h-4.5" })),
         (syncRapido === "ok" || syncRapido === "aviso") && React.createElement("span", { className: "axis-syncbadge " + syncRapido, "aria-hidden": "true" }, syncRapido === "ok" ? "✓" : "!"))),
-    syncRapido === "aviso" && React.createElement("button", { type: "button", className: "axis-synctoast", onClick: () => setTab("sesiones") }, React.createElement("b", null, "Revisa la sincronización"), React.createElement("span", null, "Ver detalle")),
-    React.createElement("nav", { className: "axis-groups", "aria-label": "Secciones del panel" }, GRUPOS_NAV.map((g) => React.createElement(React.Fragment, { key: g.id }, React.createElement("button", {
+    syncRapido === "aviso" && React.createElement("button", { type: "button", className: "axis-synctoast", onClick: () => entrenador ? handleAutoSync(false) : setTab("sesiones") }, React.createElement("b", null, entrenador ? "No se ha podido actualizar la agenda" : "Revisa la sincronización"), React.createElement("span", null, entrenador ? "Reintentar" : "Ver detalle")),
+    React.createElement("nav", { className: "axis-groups", "aria-label": "Secciones del panel" }, gruposNav.map((g) => React.createElement(React.Fragment, { key: g.id }, React.createElement("button", {
       className: "axis-group" + (GRUPO_DE[tab] === g.id ? " on" : ""),
       "aria-current": GRUPO_DE[tab] === g.id ? "page" : void 0,
       onClick: () => {
@@ -4306,7 +4347,9 @@ function AxisPanel() {
       g.id === "tareas" && tareas && tareas.mias > 0 && React.createElement("span", { className: "axis-num" + (tareas.urgentes ? " ya" : ""), title: tareas.urgentes ? `${tareas.urgentes} para hoy o vencidas` : "Tus tareas pendientes", "aria-label": `${tareas.mias} pendientes` }, tareas.mias)),
       GRUPO_DE[tab] === g.id && g.items.length > 1 && React.createElement("div", { className: "axis-subitems" }, g.items.map(([id, label]) => React.createElement("button", {
         key: id, className: "axis-subitem" + (tab === id ? " on" : ""), "aria-current": tab === id ? "page" : void 0, onClick: () => setTab(id)
-      }, label))))))),
+      }, label))))),
+      perfil !== "libre" && caja.sesion && window.AxisAccesos && React.createElement("button", { className: "axis-group axis-salir", title: caja.sesion.user.email, onClick: () => AxisAccesos.salir(caja) },
+        React.createElement("span", { className: "axis-group-ico" }, React.createElement(IconoNav, { k: "salir" })), React.createElement("span", null, "Salir")))),
   (() => {
     const g = GRUPOS_NAV.find((x) => x.id === GRUPO_DE[tab]);
     return React.createElement("div", { className: "axis-top" },
@@ -4351,7 +4394,7 @@ function AxisPanel() {
       h > 40 && /* @__PURE__ */ React.createElement("div", { style: { fontSize: 11, opacity: 0.9, whiteSpace: "nowrap", textOverflow: "ellipsis", overflow: "hidden" } }, s.title, s.client ? ` \xB7 ${s.client}` : ""),
       h > 40 && capacityBadge(s)
     );
-  })))), selectedSessions.length > 0 && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12, display: "flex", gap: 10, alignItems: "center" } }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: 13 } }, selectedSessions.length, " sesi\xF3n(es) seleccionada(s) (toca los bloques para seleccionar)"), /* @__PURE__ */ React.createElement("button", { className: "axis-btn primary", disabled: sendState.status === "sending", onClick: () => handleSend(selectedSessions) }, "Descargar .ics de la selecci\xF3n"), /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => setSelected({}) }, "Quitar selecci\xF3n"))), tab === "sesiones" && /* @__PURE__ */ React.createElement("div", { style: { padding: "0 22px 30px", display: "grid", gap: 18 } }, /* @__PURE__ */ React.createElement("section", { style: { background: "#fff", border: "2px solid #12211B", borderRadius: 12, padding: 16 } }, /* @__PURE__ */ React.createElement("h2", { className: "axis-display", style: { margin: "0 0 6px", fontSize: 20, textTransform: "uppercase" } }, "Sincronizaci\xF3n autom\xE1tica"), /* @__PURE__ */ React.createElement("p", { style: { margin: "0 0 10px", fontSize: 13, color: "#5A6B63" } }, "Pega aqu\xED la URL que te da el script ", /* @__PURE__ */ React.createElement("code", null, "sync_axis.py"), " una sola vez. A partir de ah\xED, cada vez que abras este panel se actualizar\xE1n solas las sesiones Y los pagos (pesta\xF1a Resumen mensual), sin copiar ni pegar nada m\xE1s. Si borras algo en AimHarder, tambi\xE9n desaparece de aqu\xED en la siguiente sincronizaci\xF3n."), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement(
+  })))), selectedSessions.length > 0 && /* @__PURE__ */ React.createElement("div", { style: { marginTop: 12, display: "flex", gap: 10, alignItems: "center" } }, /* @__PURE__ */ React.createElement("span", { style: { fontSize: 13 } }, selectedSessions.length, " sesi\xF3n(es) seleccionada(s) (toca los bloques para seleccionar)"), /* @__PURE__ */ React.createElement("button", { className: "axis-btn primary", disabled: sendState.status === "sending", onClick: () => handleSend(selectedSessions) }, "Descargar .ics de la selecci\xF3n"), /* @__PURE__ */ React.createElement("button", { className: "axis-btn ghost", onClick: () => setSelected({}) }, "Quitar selecci\xF3n"))), tab === "sesiones" && window.AxisAccesos && React.createElement(AxisAccesos.CuentaGoogle), tab === "sesiones" && /* @__PURE__ */ React.createElement("div", { style: { padding: "0 22px 30px", display: "grid", gap: 18 } }, /* @__PURE__ */ React.createElement("section", { style: { background: "#fff", border: "2px solid #12211B", borderRadius: 12, padding: 16 } }, /* @__PURE__ */ React.createElement("h2", { className: "axis-display", style: { margin: "0 0 6px", fontSize: 20, textTransform: "uppercase" } }, "Sincronizaci\xF3n autom\xE1tica"), /* @__PURE__ */ React.createElement("p", { style: { margin: "0 0 10px", fontSize: 13, color: "#5A6B63" } }, "Pega aqu\xED la URL que te da el script ", /* @__PURE__ */ React.createElement("code", null, "sync_axis.py"), " una sola vez. A partir de ah\xED, cada vez que abras este panel se actualizar\xE1n solas las sesiones Y los pagos (pesta\xF1a Resumen mensual), sin copiar ni pegar nada m\xE1s. Si borras algo en AimHarder, tambi\xE9n desaparece de aqu\xED en la siguiente sincronizaci\xF3n."), /* @__PURE__ */ React.createElement("div", { style: { display: "flex", gap: 10, flexWrap: "wrap" } }, /* @__PURE__ */ React.createElement(
     "input",
     {
       className: "axis-input",
@@ -4402,7 +4445,7 @@ function AxisPanel() {
       var _a, _b;
       return /* @__PURE__ */ React.createElement("td", { key: c, style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 700 } }, eur(((_a = payStats.totals[c]) == null ? void 0 : _a.amt) || 0), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", ((_b = payStats.totals[c]) == null ? void 0 : _b.n) || 0, ")"));
     }), /* @__PURE__ */ React.createElement("td", { style: { padding: "8px 10px", borderTop: "2px solid #12211B", fontSize: 13, textAlign: "right", fontWeight: 800 } }, eur(payStats.grand), " ", /* @__PURE__ */ React.createElement("span", { style: { fontSize: 11, color: "#5A6B63" } }, "(", payStats.n, ")"))))), /* @__PURE__ */ React.createElement("p", { style: { fontSize: 12, color: "#5A6B63", marginBottom: 0 } }, '"Creado por" indica qui\xE9n registr\xF3 el cobro, no necesariamente qui\xE9n dio la sesi\xF3n. La columna "Axis" re\xFAne los pagos creados con la cuenta del centro (Axis Health & Performance) o por el administrador: son ingresos del centro y no se suman a Marc, igual que en el Excel del plan financiero.')));
-  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth, sinTarifas: true }), tab === "tarifas" && React.createElement(CajaIntegrada, { month, setMonth, fijo: "tarifas" }), tab === "kpis" && React.createElement(KpisTab, { payments, sessions, caja, nowMin }), (tab === "conta" || tab === "gastos") && React.createElement(ContabilidadTab, { key: tab, payments, areaDe, caja, vista: tab, irASync: () => setTab("sesiones") }), tab === "resumen" && React.createElement(ResumenTab, { payments, caja, irA: setTab }), tab === "gestoria" && React.createElement(GestoriaTab, { payments, areaDe, caja, irASync: () => setTab("sesiones") }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "valoraciones" && (window.AxisValoraciones ? React.createElement(AxisValoraciones.Pestana, { caja }) : React.createElement("p", { style: { padding: 22 } }, "No se ha podido cargar el apartado de valoraciones. Recarga el panel.")), tab === "tareas" && (tareas ? React.createElement(AxisTareas.Pestana, { caja, tareas }) : React.createElement("p", { style: { padding: 22 } }, "No se ha podido cargar el apartado de tareas. Recarga el panel.")), tab === "equipo" && React.createElement(EquipoSalas, { coaches, setCoaches, rooms, setRooms, caja, equipoEstado, invitarCal, setInvitarCal }));
+  })(), tab === "stats" && React.createElement(CobrosPorArea, { payments, month, payFilter, areaDe }), tab === "stats" && /* @__PURE__ */ React.createElement(PagosExternosCard, { payments: paymentsRaw, setPayments, syncKey, serverUrl: SYNC_SERVER_URL, month }), tab === "cajaapp" && React.createElement(CajaIntegrada, { month, setMonth, sinTarifas: true }), tab === "tarifas" && React.createElement(CajaIntegrada, { month, setMonth, fijo: "tarifas" }), tab === "kpis" && React.createElement(KpisTab, { payments, sessions, caja, nowMin }), (tab === "conta" || tab === "gastos") && React.createElement(ContabilidadTab, { key: tab, payments, areaDe, caja, vista: tab, irASync: () => setTab("sesiones") }), tab === "resumen" && React.createElement(ResumenTab, { payments, caja, irA: setTab }), tab === "gestoria" && React.createElement(GestoriaTab, { payments, areaDe, caja, irASync: () => setTab("sesiones") }), tab === "caja" && React.createElement(TodosLosCobros, { payments, areaDe, month, creditos: creditosCaja }), tab === "caja" && /* @__PURE__ */ React.createElement(CajaAxis.CajaTab, { caja, info: cajaAplicada.info, month, setMonth, creditos: creditosCaja }), tab === "objetivos" && /* @__PURE__ */ React.createElement(ObjetivosTab, { payments, coaches }), tab === "personas" && /* @__PURE__ */ React.createElement(PersonasTab, { payments, sessions, coaches, nowMin }), tab === "gestion" && /* @__PURE__ */ React.createElement(GestionTab, { payments, sessions, coaches, nowMin }), tab === "valoraciones" && (window.AxisValoraciones ? React.createElement(AxisValoraciones.Pestana, { caja }) : React.createElement("p", { style: { padding: 22 } }, "No se ha podido cargar el apartado de valoraciones. Recarga el panel.")), tab === "accesos" && (window.AxisAccesos ? React.createElement(AxisAccesos.Accesos, { caja }) : null), tab === "tareas" && (tareas ? React.createElement(AxisTareas.Pestana, { caja, tareas }) : React.createElement("p", { style: { padding: 22 } }, "No se ha podido cargar el apartado de tareas. Recarga el panel.")), tab === "equipo" && React.createElement(EquipoSalas, { coaches, setCoaches, rooms, setRooms, caja, equipoEstado, invitarCal, setInvitarCal }));
 }
 // ---------- Ajustes › Equipo y salas: personas con su email (se guardan en Supabase) y salas
 const ROLES_EQUIPO = ["Entrenador personal", "Fisioterapeuta", "Nutricionista", "Entrenador personal / Fisio", "Recepción", "Otro"];
@@ -4413,32 +4456,6 @@ function EquipoSalas({ coaches, setCoaches, rooms, setRooms, caja, equipoEstado,
   const [nuevo, setNuevo] = useState({ name: "", role: "Entrenador personal", email: "", color: COLORES_EQUIPO[coaches.length % COLORES_EQUIPO.length] });
   const [aviso, setAviso] = useState("");
   const esAdmin = !!caja && caja.estado === "ok" && caja.rol === "admin";
-  const [accesos, setAccesos] = useState({}); // email → { rol, tiene_usuario }
-  const [accMsg, setAccMsg] = useState("");
-  const cargarAccesos = async () => {
-    const sb = window.__cajaSb;
-    if (!esAdmin || !sb) return;
-    const r = await sb.rpc("caja_estado_accesos");
-    if (r.error) return setAccMsg("No se han podido leer los accesos: " + r.error.message);
-    const m = {};
-    for (const a of r.data || []) m[a.email] = a;
-    setAccesos(m);
-  };
-  useEffect(() => { cargarAccesos(); }, [esAdmin]);
-  const claveEmail = (c) => String((c && c.email) || "").trim().toLowerCase();
-  const darAcceso = async (c, rol) => {
-    const sb = window.__cajaSb;
-    const r = await sb.rpc("caja_dar_acceso", { p_email: claveEmail(c), p_rol: rol, p_nombre: c.name });
-    setAccMsg(r.error ? "No se ha podido dar el acceso: " + r.error.message : "");
-    await cargarAccesos();
-  };
-  const quitarAcceso = async (c) => {
-    if (!window.confirm(`¿Quitar a ${c.name} el acceso a la Caja?`)) return;
-    const sb = window.__cajaSb;
-    const r = await sb.rpc("caja_quitar_acceso", { p_email: claveEmail(c) });
-    setAccMsg(r.error ? "No se ha podido quitar el acceso: " + r.error.message : "");
-    await cargarAccesos();
-  };
   const cambia = (i, patch) => setCoaches((p) => p.map((x, j) => j === i ? { ...x, ...patch } : x));
   const inicial = (n) => (String(n || "?").trim().charAt(0) || "?").toUpperCase();
   const anadir = (ev) => {
@@ -4471,7 +4488,7 @@ function EquipoSalas({ coaches, setCoaches, rooms, setRooms, caja, equipoEstado,
       h("div", { className: "eq-head" },
         h("div", null,
           h("h2", { className: "axis-display" }, "Equipo"),
-          h("p", null, "Da de alta aquí a cada persona con su email. Se guarda en Supabase, llega a todos los ordenadores y es el email al que se envían sus sesiones del calendario.")),
+          h("p", null, "Da de alta aquí a cada persona con su email. Se guarda en Supabase, llega a todos los ordenadores y es el email al que se envían sus sesiones del calendario. Para que alguien entre en el panel, dale permiso en Ajustes › Accesos.")),
         h("span", { className: "eq-pill " + pastilla.c, title: est.msg || "" }, pastilla.t)),
       est.st === "error" && h("div", { className: "ct-aviso", style: { marginBottom: 12 } }, est.msg),
       est.st === "local" && h("div", { className: "ct-aviso", style: { marginBottom: 12 } }, "Entra con tu usuario en la pestaña «Caja» para que los cambios se guarden en Supabase y lleguen al resto de ordenadores."),
@@ -4482,24 +4499,9 @@ function EquipoSalas({ coaches, setCoaches, rooms, setRooms, caja, equipoEstado,
             h("input", { className: "eq-name", value: c.name, onChange: (e) => cambia(i, { name: e.target.value }), "aria-label": "Nombre" }),
             h("select", { className: "eq-role", value: c.role, onChange: (e) => cambia(i, { role: e.target.value }), "aria-label": "Puesto" }, [...new Set([...ROLES_EQUIPO, c.role])].map((r) => h("option", { key: r, value: r }, r)))),
           h("button", { type: "button", className: "eq-x", title: `Quitar a ${c.name}`, "aria-label": `Quitar a ${c.name}`, onClick: () => quitar(i) }, "×")),
-        h("input", { className: "axis-input", type: "email", placeholder: "email@dominio.com", value: c.email || "", disabled: esAdmin && !!accesos[claveEmail(c)], title: esAdmin && accesos[claveEmail(c)] ? "Quita primero el acceso a la Caja para cambiar el email" : void 0, onChange: (e) => cambia(i, { email: e.target.value }), "aria-label": `Email de ${c.name}` }),
-        esAdmin && accesos[claveEmail(c)] && h("div", { className: "eq-hint" }, "Para cambiar o borrar el email, quita primero el acceso a la Caja."),
-        esAdmin && h("div", { className: "eq-acceso" }, (() => {
-          const a = accesos[claveEmail(c)];
-          const valido = emailValido(c.email);
-          const esAdminFila = !!a && a.rol === "admin";
-          return h(React.Fragment, null,
-            h("label", { className: "eq-check" + (!valido || esAdminFila ? " off" : "") },
-              h("input", { type: "checkbox", checked: !!a, disabled: !valido || esAdminFila, onChange: (e) => e.target.checked ? darAcceso(c, "editor") : quitarAcceso(c) }),
-              h("span", null, "Acceso a la Caja")),
-            a && !esAdminFila && h("select", { className: "eq-rolcaja", value: a.rol, onChange: (e) => darAcceso(c, e.target.value), "aria-label": "Permiso en la Caja" }, h("option", { value: "editor" }, "Puede editar"), h("option", { value: "lector" }, "Solo ver")),
-            esAdminFila && h("span", { className: "ct-chip ok" }, "Administrador"),
-            a && !a.tiene_usuario && h("span", { className: "ct-chip warn", title: "Tiene permiso, pero todavía no existe su usuario para entrar. Hay que crearlo en Supabase (Authentication)." }, "Falta crear su usuario"),
-            !valido && h("span", { className: "eq-hint" }, "Pon un email válido para poder darle acceso."));
-        })()),
+        h("input", { className: "axis-input", type: "email", placeholder: "email@dominio.com", value: c.email || "", onChange: (e) => cambia(i, { email: e.target.value }), "aria-label": `Email de ${c.name}` }),
         h("div", { className: "eq-link" },
           emailValido(c.email) ? h("span", { className: "ct-chip ok" }, "Calendario vinculado") : c.email ? h("span", { className: "ct-chip warn" }, "Email no válido") : h("span", { className: "ct-chip" }, "Sin email: no recibe sesiones"))))),
-      accMsg && h("div", { className: "ct-aviso", style: { marginTop: 12 } }, accMsg),
       h("p", { className: "ct-note" }, `${conEmail} de ${coaches.length} personas con email para el calendario. El nombre debe parecerse al que tiene la persona en AimHarder para que sus sesiones se le asignen solas.`)),
     h("section", { className: "eq-card" },
       h("h2", { className: "axis-display", style: { margin: "0 0 4px" } }, "Añadir persona"),
@@ -4516,4 +4518,4 @@ function EquipoSalas({ coaches, setCoaches, rooms, setRooms, caja, equipoEstado,
       h("div", { className: "eq-salas" }, rooms.map((r, i) => h("input", { key: r.id, className: "axis-input", value: r.name, "aria-label": "Nombre de la sala", onChange: (e) => setRooms((p) => p.map((x, j) => j === i ? { ...x, name: e.target.value } : x)) })))));
 }
 const rootEl = document.getElementById("root");
-ReactDOM.createRoot(rootEl).render(/* @__PURE__ */ React.createElement(AxisPanel, null));
+ReactDOM.createRoot(rootEl).render(window.AxisAccesos ? React.createElement(AxisAccesos.Puerta, { Panel: AxisPanel }) : React.createElement(AxisPanel, { perfil: "libre" }));
