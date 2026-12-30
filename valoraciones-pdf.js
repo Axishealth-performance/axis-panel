@@ -83,6 +83,10 @@
   const MESES = "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split(" ");
   const larga = (f) => { const p = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(f || ""); return p && MESES[p[2] - 1] ? `${+p[1]} de ${MESES[p[2] - 1]} de ${p[3]}` : f || ""; };
 
+  // Reparte un texto corto en líneas parecidas; en un párrafo, solo evita que la última sea una palabra suelta.
+  const parejo = (t, l, z, w) => { let ls = partir(t, l, z, w); if (ls.length < 2) return ls; for (let v = w - 4; v > w / 2; v -= 4) { const x = partir(t, l, z, v); if (x.length > ls.length) break; ls = x; } return ls; };
+  const sinViuda = (t, l, z, w) => { const ls = partir(t, l, z, w); for (let v = w; v > w * .88 && ls.length > 1; v -= 3) { const x = partir(t, l, z, v); if (x.length === ls.length && x[x.length - 1].trim().split(" ").length > 2) return x; } return ls; };
+
   // Textos fijos. Salen del brand book, de la guía de tono y de la web: antes de cambiar uno, mirar cómo lo dicen ahí.
   // El contenido y su orden son los del Athlete Report de Marc: objetivo, lo observado, lo que queremos entender y los próximos
   // pasos que acuerda el profesional. Nada de recuentos, ejercicios ni Every Day Work: están fuera por decisión suya.
@@ -92,7 +96,7 @@
     atletas: "No entrenamos personas.\nConstruimos atletas.",
     atleta: "Para nosotros, un atleta no es alguien que compite. Es alguien que se cuida, entrena porque forma parte de quien es y tiene hábitos sólidos. Da igual tu punto de partida: el rigor es el mismo. Lo que cambia es el plan, porque no hay dos personas iguales.",
     hoy: "No es un examen: es la base de tu plan. Esto es lo que hemos observado.",
-    resto: "En estos movimientos no hemos registrado nada concreto que destacar.",
+    resto: "Aquí no hemos registrado nada concreto que destacar.",
     entender: "Comparamos tareas para entender cómo te mueves. No significa que haya una lesión.",
     plan: "Lo que tu profesional ha acordado contigo. Cada decisión tiene un porqué.",
     loop: (f) => `Revisamos, medimos y ajustamos para volver a empezar desde más arriba. ${f ? `Nos reunimos contigo el ${f}. Hasta entonces` : "Mientras tanto"} tienes detrás a un equipo que conoce tu caso: entrenamiento, fisioterapia, nutrición y mindset. Si algo te molesta o te surge una duda, escríbenos y lo vemos.`
@@ -121,78 +125,94 @@
     const abrir = () => { c = luz("claro", 0, 0, W, H, 0); y = 46; };
     const nueva = () => { pags.push(c); abrir(); };
     const cabe = (h) => { if (y + h > TOPE && y > 46) nueva(); };
-    const titulo = (t, sigue, nota) => { const ls = t.split("\n"), mas = (ls.length - 1) * 30, alto = (nota ? 58 : 40) + mas; if (y > 46) y += 13; cabe(alto + (sigue || 0)); c += parrafo(M, y + 20, ls, "m", 25, C.tinta, 30) + (nota ? texto(M, y + 40 + mas, nota, "r", 12.5, C.gris) : ""); y += alto; };
+    // Dos maneras de titular sobre la misma rejilla: encima cuando debajo va una ficha, y al lado cuando va texto.
+    const X2 = M + 218, A2 = W - M - X2, AIRE = 26;
+    const titulo = (t, sigue, nota) => { const alto = nota ? 46 : 30; if (y > 46) y += AIRE; cabe(alto + (sigue || 0)); c += texto(M, y + 14, t, "m", 17, C.tinta) + (nota ? texto(M, y + 31, nota, "r", 10.5, C.gris) : ""); y += alto; };
+    const alLado = (t, nota, x = M, color = C.tinta, gris = C.gris) => {
+      const ls = t.split("\n").flatMap((l) => partir(l, "m", 17, X2 - x - 14)), ln = nota ? parejo(nota, "r", 10.5, X2 - x - 34) : [], alto = ls.length * 21 + (ln.length ? 3 + ln.length * 14 : 0);
+      return { alto, pinta: (y0) => { c += parrafo(x, y0 + 14, ls, "m", 17, color, 21) + (ln.length ? parrafo(x, y0 + 14 + ls.length * 21 - 2, ln, "r", 10.5, gris, 14) : ""); } };
+    };
     // Una lista que cabe entera en una página no se parte: pasa completa a la siguiente.
     const junta = (base, fs) => { const h = base + fs.reduce((s, f) => s + f.h, 0); return h <= TOPE - 46 - 58 ? h : base + fs[0].h; };
     abrir();
 
-    // Qué entendemos por atleta y, después, el mensaje del entrenador. Sin caja: es una carta.
-    const carta = (t) => {
-      let ls = partir(t, "r", 15.5, A - 40);
-      while (ls.length) { cabe(Math.min(ls.length, 3) * 23); const n = Math.max(1, Math.min(ls.length, Math.floor((TOPE - y) / 23))); c += parrafo(M, y + 14, ls.slice(0, n), "r", 15.5, C.tinta, 23); ls = ls.slice(n); y += n * 23 + 4; }
+    // Qué entendemos por atleta y, después, el mensaje del entrenador: título a la izquierda y texto a la derecha.
+    const carta = (tit, t) => {
+      const lado = alLado(tit); let ls = sinViuda(t, "r", 11, A2);
+      if (y > 46) y += AIRE;
+      cabe(Math.max(lado.alto, Math.min(ls.length, 4) * 17)); lado.pinta(y);
+      let suelo = y + lado.alto;
+      while (ls.length) { const n = Math.max(1, Math.min(ls.length, Math.floor((TOPE - y) / 17))); c += parrafo(X2, y + 13, ls.slice(0, n), "r", 11, C.tinta, 17); y += n * 17; ls = ls.slice(n); if (ls.length) { nueva(); suelo = 0; } }
+      y = Math.max(y, suelo);
     };
-    titulo(VOZ.atletas, 70); carta(VOZ.atleta);
-    if (d.mensaje) { titulo(d.referente ? `${d.referente.split(" ")[0]} te lo explica` : "Te lo explicamos", 70); carta(d.mensaje); }
+    carta(VOZ.atletas, VOZ.atleta);
+    if (d.mensaje) carta(d.referente ? `${d.referente.split(" ")[0]} te lo explica` : "Te lo explicamos", d.mensaje);
 
-    // Movimientos: primero en los que nos fijamos, con detalle; el resto, juntos
+    // Movimientos: una sola ficha con una fila por movimiento. A la derecha del todo, el lado del cuerpo.
     const ojo = d.movimientos.filter((m) => !m.bien), bien = d.movimientos.filter((m) => m.bien);
     if (ojo.length) {
-      const fichas = ojo.map((m) => { const tit = partir(m.nombre, "s", 14.5, A - 128), cosas = m.cosas.concat(m.molesta ? ["Notaste molestias"] : []).map((t) => partir(t, "r", 12.5, A - 128)); const dentro = tit.length * 18 + cosas.reduce((s, l) => s + l.length * 16 + 3, 0); return { m, tit, cosas, dentro, h: Math.max(96, 36 + dentro) }; });
-      titulo("Cómo te mueves hoy", fichas[0].h, VOZ.hoy);
-      fichas.forEach(({ m, tit, cosas, h, dentro }) => {
-        cabe(h); const y0 = y + (h - dentro) / 2;
-        c += caja(M, y, A, h, 26, C.blanco) + luz("panel", M + 12, y + 12, 72, 72, 18) + figura(m.id, M + 21, y + 21, 54, C.blanco, "#A9CFC1") + parrafo(M + 104, y0 + 14, tit, "s", 14.5, C.tinta, 18);
-        let yy = y0 + 20 + tit.length * 18;
-        cosas.forEach((l) => { c += parrafo(M + 104, yy, l, "r", 12.5, C.gris, 16); yy += l.length * 16 + 3; });
-        y += h + 9;
+      const filas = ojo.map((m) => {
+        const nom = parejo(m.nombre, "s", 12, X2 - M - 82);
+        const cosas = m.cosas.concat(m.molesta ? ["Notaste molestias"] : []).map((t) => { const [, que, lado] = t.match(/^(.*) \(([^()]*)\)$/) || [0, t, ""]; return { lado, ls: partir(que, "r", 11, A2 - 18 - (lado ? ancho(lado, "r", 10) + 10 : 0)) }; });
+        const hc = cosas.reduce((s, x) => s + x.ls.length * 14 + 4, -4); return { m, nom, cosas, hc, h: Math.max(62, hc + 30) };
       });
+      titulo("Cómo te mueves hoy", junta(0, filas), VOZ.hoy);
+      while (filas.length) {
+        cabe(filas[0].h);
+        let n = 1, h = filas[0].h; while (n < filas.length && y + h + filas[n].h <= TOPE) h += filas[n++].h;
+        c += caja(M, y, A, h, 24, C.blanco);
+        filas.splice(0, n).forEach(({ m, nom, cosas, hc, h: hf }, i) => {
+          if (i) c += `<path d="M${M + 66} ${n1(y)} H${W - M - 18}" stroke="${C.linea}" stroke-width="0.8"/>`;
+          const yi = y + (hf - 38) / 2; c += luz("panel", M + 14, yi, 38, 38, 12) + figura(m.id, M + 19, yi + 5, 28, C.blanco, "#A9CFC1") + parrafo(M + 66, y + hf / 2 - (nom.length - 1) * 7.5 + 4.2, nom, "s", 12, C.tinta, 15);
+          let yy = y + (hf - hc) / 2 + 10.5;
+          cosas.forEach((x) => { c += parrafo(X2, yy, x.ls, "r", 11, C.tinta, 14) + (x.lado ? texto(W - M - 18, yy, x.lado, "r", 10, C.gris, "end") : ""); yy += x.ls.length * 14 + 4; });
+          y += hf;
+        });
+      }
     }
     if (bien.length) {
-      const w = (A - 32) / 3, celdas = bien.map((m) => ({ m, ls: partir(m.nombre, "m", 12, w - 58, 3) })), filas = [];
-      for (let i = 0; i < celdas.length; i += 3) filas.push(celdas.slice(i, i + 3));
-      titulo(ojo.length ? "También hemos visto" : "Cómo te mueves hoy", 84, VOZ.resto);
-      while (filas.length) {
-        cabe(84);
-        const n = Math.max(1, Math.min(filas.length, Math.floor((TOPE - y - 24) / 56))), h = 24 + n * 56;
-        c += caja(M, y, A, h, 26, C.blanco);
-        filas.splice(0, n).forEach((f, j) => f.forEach(({ m, ls }, i) => { const x0 = M + 16 + i * w, y0 = y + 12 + j * 56; c += caja(x0, y0 + 6, 44, 44, 14, C.suave) + figura(m.id, x0 + 5, y0 + 11, 34, C.verde, "#9CC4C0") + parrafo(x0 + 54, y0 + 32 - (ls.length - 1) * 7, ls, "m", 12, C.tinta, 14); }));
-        y += h + 9;
-      }
+      const w = A2 / 2, filas = [], lado = alLado(ojo.length ? "También hemos visto" : "Cómo te mueves hoy", VOZ.resto);
+      for (let i = 0; i < bien.length; i += 2) filas.push(bien.slice(i, i + 2));
+      y += AIRE; cabe(Math.max(lado.alto, Math.min(filas.length, 2) * 36)); lado.pinta(y);
+      let suelo = y + lado.alto;
+      filas.forEach((f) => { if (y + 36 > TOPE) { nueva(); suelo = 0; } f.forEach((m, i) => { const x0 = X2 + i * w, ls = partir(m.nombre, "r", 11, w - 46, 2); c += caja(x0, y, 28, 28, 9, C.blanco) + figura(m.id, x0 + 3.5, y + 3.5, 21, C.verde, "#9CC4C0") + parrafo(x0 + 38, y + 18 - (ls.length - 1) * 6.5, ls, "r", 11, C.tinta, 13); }); y += 36; });
+      y = Math.max(y - 8, suelo);
     }
 
     // Cuerpo con las zonas
     const zonas = d.zonas;
     if (zonas.length) {
       const w1 = 190, x2 = M + w1 + 28, w2 = A - w1 - 28;
-      const filas = zonas.map((z) => { const ls = partir(z.nombre, "m", 13.5, w2 - 34); return { z, ls, h: ls.length * 17 + 26 }; });
-      const suma = filas.reduce((s, f) => s + f.h, 0), hueco = TOPE - y - 71;
+      const filas = zonas.map((z) => { const ls = parejo(z.nombre, "m", 12.5, w2 - 34); return { z, ls, h: ls.length * 17 + 26 }; });
+      const suma = filas.reduce((s, f) => s + f.h, 0), hueco = TOPE - y - AIRE - 46;
       // La figura se encoge un poco si así cabe en lo que queda de página.
       const h = Math.max(suma, hueco >= 235 ? Math.min(298, hueco) : 298), k = Math.min(1.1, (h - 34) / 240);
       titulo("Lo que queremos entender", h, VOZ.entender);
       c += luz("panel", M, y, w1, h, 30) + cuerpo(M + w1 / 2 - 60 * k, y + (h - 14 - 240 * k) / 2, zonas, k) + texto(M + w1 / 2, y + h - 13, "Visto de espaldas", "r", 10, "#DCEBE3", "middle");
       let yy = y + (h - suma) / 2 + 4;
       filas.forEach(({ z, ls, h: hf }, i) => {
-        c += punto(x2 + 9, yy + 9.5, 9.5, C.ambar) + texto(x2 + 9, yy + 13.4, String(i + 1), "b", 11, C.tinta, "middle") + parrafo(x2 + 30, yy + 14, ls, "m", 13.5, C.tinta, 17);
+        c += punto(x2 + 9, yy + 9.5, 9.5, C.ambar) + texto(x2 + 9, yy + 13.4, String(i + 1), "b", 11, C.tinta, "middle") + parrafo(x2 + 30, yy + 13.6, ls, "m", 12.5, C.tinta, 17);
         yy += hf;
       });
-      y += h + 10;
+      y += h;
     }
 
-    // Plan, sobre el verde de la portada
-    const plan = (d.trabajo.length ? d.trabajo : [d.borrador ? "Lo decidimos contigo cuando terminemos de revisar la valoración." : "Lo concretamos contigo."]).map((t) => { const ls = partir(t, "m", 16, A - 60); return { ls, h: ls.length * 21 + 20 }; });
-    titulo("Tus líneas de trabajo", junta(16, plan), d.trabajo.length ? VOZ.plan : "");
-    while (plan.length) {
-      cabe(16 + plan[0].h);
-      let n = 1, h = 16 + plan[0].h; while (n < plan.length && y + h + plan[n].h <= TOPE) h += plan[n++].h;
-      c += luz("panel", M, y, A, h, 30);
-      let yy = y + 8;
-      plan.splice(0, n).forEach((f, i) => { if (i) c += `<path d="M${M + 30} ${n1(yy)} H${W - M - 30}" stroke="#8FBFAF" stroke-width="0.7"/>`; c += parrafo(M + 30, yy + 25.5, f.ls, "m", 16, C.blanco, 21); yy += f.h; });
-      y += h + 9;
+    // Plan, sobre el verde de la portada: es lo que la persona se lleva
+    const plan = (d.trabajo.length ? d.trabajo : [d.borrador ? "Lo decidimos contigo cuando terminemos de revisar la valoración." : "Lo concretamos contigo."]).map((t) => { const ls = parejo(t, "m", 12, A2 - 26); return { ls, h: ls.length * 16 + 18 }; });
+    const cab = alLado("Tus líneas de trabajo", d.trabajo.length ? VOZ.plan : "", M + 26, C.blanco, "#DCEBE3");
+    y += AIRE; cabe(Math.max(cab.alto + 48, junta(28, plan)));
+    for (let primera = true; plan.length; primera = false) {
+      cabe(28 + plan[0].h);
+      let n = 1, s = plan[0].h; while (n < plan.length && y + 28 + s + plan[n].h <= TOPE) s += plan[n++].h;
+      const h = Math.max(28 + s, primera ? cab.alto + 48 : 0);
+      c += luz("panel", M, y, A, h, 28); if (primera) cab.pinta(y + 23);
+      let yy = y + 14 + Math.max(0, h - 28 - s) / 2;
+      plan.splice(0, n).forEach((f, i) => { if (i) c += `<path d="M${X2} ${n1(yy)} H${W - M - 26}" stroke="#8FBFAF" stroke-opacity="0.6" stroke-width="0.7"/>`; c += parrafo(X2, yy + 21, f.ls, "m", 12, C.blanco, 16); yy += f.h; });
+      y += h;
     }
 
     // Cierre: la próxima cita. Nunca sola en una página, que la fecha ya sale en la portada.
-    const fin = partir(VOZ.loop(larga(d.proxima)), "r", 15.5, A - 40);
-    if (y + 53 + fin.length * 23 <= TOPE) { titulo("Live in Loop", fin.length * 23); c += parrafo(M, y + 14, fin, "r", 15.5, C.tinta, 23); }
+    if (y + AIRE + partir(VOZ.loop(larga(d.proxima)), "r", 11, A2).length * 17 <= TOPE) carta("Live in Loop", VOZ.loop(larga(d.proxima)));
     pags.push(c);
     return cerrar(pags, (d.borrador ? "Borrador, pendiente de revisar. " : "") + "Describe cómo te mueves hoy; no es un diagnóstico médico.", true);
   }
