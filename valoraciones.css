@@ -100,7 +100,6 @@
 .vl-papel h2 { font:700 24px/1.2 'Barlow Condensed','Barlow',sans-serif; margin:4px 0 8px; }
 .vl-papel h3 { font:700 14px/1.3 'Barlow',sans-serif; margin:20px 0 5px; }
 .vl-papel p { margin:0 0 5px; white-space:pre-wrap; }
-#vl-impresion { display:none; }
 @media (max-width:1100px) {
   .vl-dos { grid-template-columns:minmax(0,1fr); }
   .vl-dos > .vl-pruebas { order:-1; position:static; }
@@ -120,10 +119,30 @@
   .vl-cifras { gap:8px; }
   .vl-cifras div { padding:12px; }
 }
-@media print {
-  body.vl-imprimiendo { background:#fff; }
-  body.vl-imprimiendo > *:not(#vl-impresion) { display:none !important; }
-  body.vl-imprimiendo #vl-impresion { display:block; color:#12211B; font-family:'Barlow',system-ui,sans-serif; }
-  .vl-papel { max-width:none; font-size:11pt; }
-  .vl-papel h3 { break-after:avoid; }
-}
+/* seguimiento, lista de pruebas y vista previa del PDF */
+.vl-seg { margin-left:auto; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.vl-seg small { color:var(--muted); font-size:13px; font-weight:500; }
+.vl-enlace { border:none; background:transparent; color:var(--accent); font:600 13.5px 'Barlow',sans-serif; min-height:42px; padding:6px 8px; cursor:pointer; }
+.vl-enlace:hover:not(:disabled) { text-decoration:underline; }
+.vl-reuniones { display:grid; }
+.vl-reuniones button { display:flex; align-items:center; gap:14px; flex-wrap:wrap; min-height:48px; padding:6px 0; border:none; border-top:1px solid var(--line); background:transparent; text-align:left; font:500 14.5px 'Barlow',sans-serif; color:var(--ink); cursor:pointer; }
+.vl-reuniones button:hover { background:var(--soft); }
+.vl-reuniones span:not(.vl-chip) { color:var(--muted); }
+.vl-reuniones .vl-chip { margin-left:auto; }
+.vl-mas summary { cursor:pointer; font-weight:600; min-height:44px; display:flex; align-items:center; color:var(--accent); }
+.vl-mas summary::before { content:"+"; width:18px; }
+.vl-mas[open] summary::before { content:"–"; }
+.vl-lista-g details { border-top:1px solid var(--line); }
+.vl-lista-g summary { display:flex; align-items:center; gap:12px; flex-wrap:wrap; min-height:48px; cursor:pointer; list-style:none; }
+.vl-lista-g summary::-webkit-details-marker { display:none; }
+.vl-lista-g summary > span { color:var(--muted); font-size:14px; }
+.vl-lista-g summary .vl-check { margin-left:auto; font-size:14px; }
+.vl-lista-g details p { padding-bottom:10px; }
+.vl-item { flex-wrap:nowrap; min-height:38px; }
+.vl-biblio .vl-item .vl-quitar { color:#9B1C1C; min-height:0; padding:6px 0; font-size:13px; }
+.vl-papel .vl-punto { padding-left:16px; position:relative; }
+.vl-papel .vl-punto::before { content:""; position:absolute; left:3px; top:.62em; width:5px; height:5px; border-radius:50%; background:#2F6F6D; }
+.vl-paginas { display:grid; gap:18px; justify-items:center; background:var(--line); border-radius:14px; padding:18px; }
+.vl-paginas svg { width:100%; max-width:640px; height:auto; border-radius:6px; box-shadow:0 2px 14px rgba(18,33,27,.13); }
+@media (max-width:720px) { .vl-seg { margin-left:0; } .vl-paginas { padding:8px; } }
+.vl-item small { color:var(--faint); }

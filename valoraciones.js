@@ -6,6 +6,7 @@
  *   - val_valoraciones: cada valoración; `datos` es el registro completo y `revision` evita que
  *     dos dispositivos se pisen. Cerrada = solo lectura; al reabrirla queda copia en val_historial.
  *   - val_catalogo: pruebas y reglas con versión (ver valoraciones-motor.js).
+ * El PDF del cliente se dibuja en valoraciones-pdf.js.
  * Se carga antes de panel.js, que la usa al pintar.
  */
 (function () {
@@ -15,7 +16,7 @@
   const { U, semText, fresh, rec, sides, rid, errors, isValid } = AxisValMotor;
   const SB = () => window.__cajaSb;
   const ETAPAS = ["Anamnesis", "Postura", "Global Movement", "Decision Engine", "Contrastes", "Analíticos", "Reports"];
-  const INFORMES = ["Assessment Report", "Coach Report", "Athlete Report"];
+  const INFORMES = (servicio) => ["Interno", servicio === "The AXIS Club" ? "Para el Club" : "Para entrenamiento personal", "Para el cliente"];
   const SINTOMAS = ["Sin síntomas", "Con síntomas"];
   const CAMPOS_LISTA = "id, atleta_id, fecha, estado, metodologia, revision, creado_por, actualizado_por, cerrada_por, cerrada_at, updated_at, servicio:datos->profile->>service";
   // Cambios que aún no han llegado a Supabase (id → { datos, revision }): sobreviven a cambiar de apartado.
@@ -26,6 +27,7 @@
   const dmy = (iso) => { const [a, m, d] = String(iso || "").slice(0, 10).split("-"); return d ? `${d}/${m}/${a}` : ""; };
   const cuando = (iso) => iso ? new Date(iso).toLocaleString("es-ES", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "";
   const hoy = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
+  const enDias = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
   const corto = (email) => String(email || "").split("@")[0];
   const reloj = (s) => String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
   const fallo = (e) => /fetch|network/i.test(e && e.message || "") ? "sin conexión" : (e && e.message) || String(e);
@@ -99,15 +101,15 @@
     if (acceso.st === "cargando") return h("div", { className: "vl-page" }, h("p", { className: "vl-gris" }, "Cargando…"));
     if (acceso.st === "error") return h("div", { className: "vl-page" }, h(Nota, { c: "mal" }, `No se han podido abrir las valoraciones (${acceso.msg}).`), h("div", null, h(Btn, { onClick: () => setIntento((n) => n + 1) }, "Reintentar")));
     if (acceso.st === "no") return h("div", { className: "vl-page" }, h(Nota, { c: "ojo" }, `El usuario ${caja.sesion.user.email} no tiene acceso a las valoraciones. Pide a un administrador que te lo dé.`), h("div", null, h(Btn, { onClick: () => caja.api.salir() }, "Entrar con otro usuario")));
-    return abierta ? h(Editor, { key: abierta, id: abierta, acceso, volver: () => setAbierta(null) }) : h(Listado, { caja, acceso, abrir: setAbierta });
+    return abierta ? h(Editor, { key: abierta, id: abierta, acceso, volver: () => setAbierta(null) }) : h(Listado, { caja, acceso, abrir: setAbierta, recargar: () => setIntento((n) => n + 1) });
   }
 
   /* ---------- listado ---------- */
-  function Listado({ caja, acceso, abrir }) {
+  function Listado({ caja, acceso, abrir, recargar }) {
     const [datos, setDatos] = useState(null); // { atletas, vals }
     const [msg, setMsg] = useState("");
     const [busca, setBusca] = useState(""), [estado, setEstado] = useState(""), [prueba, setPrueba] = useState(false);
-    const [panel, setPanel] = useState(""); // nueva | accesos
+    const [panel, setPanel] = useState(""); // nueva | accesos | biblioteca | id de la persona cuyo seguimiento se edita
     const esAdmin = acceso.rol === "admin";
     const cargar = useCallback(async () => {
       try {
@@ -143,6 +145,9 @@
         descargar(`valoraciones-axis-${hoy()}.json`, JSON.stringify(t, null, 1), "application/json");
       } catch (e) { setMsg(`No se ha podido descargar la copia (${fallo(e)}).`); }
     };
+    const guardarSeguimiento = (a) => { setDatos((d) => ({ ...d, atletas: d.atletas.map((x) => x.id === a.id ? a : x) })); setPanel(""); };
+    // Reuniones pasadas de fecha y las de los próximos 14 días.
+    const reuniones = datos ? datos.atletas.filter((a) => !a.ficticio && a.proxima_reunion && a.proxima_reunion <= enDias(14) && datos.vals.some((v) => v.atleta_id === a.id)).sort((x, y) => x.proxima_reunion.localeCompare(y.proxima_reunion)) : [];
     const nReales = datos ? datos.vals.filter((v) => { const a = datos.atletas.find((x) => x.id === v.atleta_id); return a && a.ficticio === prueba; }).length : 0;
     return h("div", { className: "vl-page" },
       h("div", { className: "vl-barra" },
@@ -151,16 +156,22 @@
         h("div", { className: "ct-seg", role: "group", "aria-label": "Tipo" }, [[false, "Clientes"], [true, "Casos de prueba"]].map(([v, t]) => h("button", { key: t, type: "button", className: prueba === v ? "on" : "", "aria-pressed": prueba === v, onClick: () => setPrueba(v) }, t))),
         h("select", { className: "axis-input vl-corto", "aria-label": "Estado", value: estado, onChange: (e) => setEstado(e.target.value) }, h("option", { value: "" }, "Todas"), h("option", { value: "borrador" }, "Borradores"), h("option", { value: "cerrada" }, "Cerradas")),
         h("span", { className: "vl-der" },
+          h(Btn, { onClick: () => setPanel(panel === "biblioteca" ? "" : "biblioteca"), "aria-expanded": panel === "biblioteca" }, "Lista de pruebas"),
           esAdmin && h(Btn, { onClick: () => setPanel(panel === "accesos" ? "" : "accesos"), "aria-expanded": panel === "accesos" }, "Accesos"),
           esAdmin && h(Btn, { onClick: copia, title: "Archivo con todas las valoraciones. Guárdalo en un sitio seguro: lleva datos de salud." }, "Descargar copia"),
           h(Btn, { onClick: () => { if (!pendientes.size || window.confirm("Hay cambios sin guardar. Si sales ahora se pierden. ¿Salir?")) { pendientes.clear(); caja.api.salir(); } }, title: caja.sesion.user.email }, "Salir"))),
       msg && h(Nota, { c: "mal" }, msg, " ", h(Btn, { onClick: cargar }, "Reintentar")),
       panel === "nueva" && h(Nueva, { acceso, prueba, atletas: datos ? datos.atletas : [], abrir }),
       panel === "accesos" && esAdmin && h(Accesos, { yo: caja.sesion.user.email }),
+      panel === "biblioteca" && h(Biblioteca, { acceso, esAdmin, recargar }),
+      !prueba && reuniones.length > 0 && h(Card, { titulo: "Próximas reuniones" }, h("div", { className: "vl-reuniones" }, reuniones.map((a) => h("button", { key: a.id, type: "button", onClick: () => abrir(datos.vals.find((v) => v.atleta_id === a.id).id) },
+        h("b", null, a.nombre), h("span", null, a.referente || "Sin referente"), h(Chip, { c: a.proxima_reunion < hoy() ? "mal" : "ojo" }, a.proxima_reunion < hoy() ? `Pasada: ${dmy(a.proxima_reunion)}` : a.proxima_reunion === hoy() ? "Hoy" : dmy(a.proxima_reunion)))))),
       !datos ? !msg && h("p", { className: "vl-gris" }, "Cargando…")
         : !grupos.length ? h("div", { className: "vl-vacio" }, nReales ? "Ninguna valoración coincide con la búsqueda." : prueba ? "Todavía no hay casos de prueba. Crea uno para practicar." : "Todavía no hay valoraciones de clientes. Pulsa «Nueva valoración» para empezar.")
           : h("div", { className: "vl-lista" }, grupos.map(({ a, vals }) => h("div", { key: a.id, className: "vl-atleta" },
-            h("div", { className: "vl-nombre" }, a.nombre, a.ficticio && h(Chip, { c: "ojo" }, "Caso de prueba")),
+            h("div", { className: "vl-nombre" }, a.nombre, a.ficticio && h(Chip, { c: "ojo" }, "Caso de prueba"),
+              h("span", { className: "vl-seg" }, h("small", null, [a.referente, a.proxima_reunion && `próxima reunión ${dmy(a.proxima_reunion)}`].filter(Boolean).join(" · ")), h("button", { type: "button", className: "vl-enlace", "aria-expanded": panel === a.id, onClick: () => setPanel(panel === a.id ? "" : a.id) }, "Seguimiento"))),
+            panel === a.id && h("div", { className: "vl-sub" }, h(Seguimiento, { atleta: a, alGuardar: guardarSeguimiento })),
             vals.map((v) => h("div", { key: v.id, className: "vl-fila" },
               h("button", { type: "button", className: "vl-abrir", onClick: () => abrir(v.id) },
                 h("b", null, dmy(v.fecha)), h("span", null, v.servicio || ""),
@@ -218,6 +229,62 @@
       ficticio && h("label", { className: "vl-check" }, h("input", { type: "checkbox", checked: demo, onChange: (e) => setDemo(e.target.checked) }), "Rellenar con el ejemplo de Marc"),
       h("div", null, h("button", { className: "axis-btn primary", disabled: busy || !k || !fecha }, busy ? "Creando…" : "Empezar")),
       msg && h(Nota, { c: "mal" }, msg)));
+  }
+
+  // Referente y reuniones: van con la persona, no con la valoración, y se cambian aunque esté cerrada.
+  function Seguimiento({ atleta, alGuardar }) {
+    const [f, setF] = useState({ referente: atleta.referente || "", ultima_reunion: atleta.ultima_reunion || "", proxima_reunion: atleta.proxima_reunion || "" });
+    const [msg, setMsg] = useState(null), [busy, setBusy] = useState(false);
+    const pon = (k) => (v) => { setF({ ...f, [k]: v }); setMsg(null); };
+    const guardar = async (ev) => {
+      ev.preventDefault(); setBusy(true); setMsg(null);
+      const x = { referente: f.referente.trim(), ultima_reunion: f.ultima_reunion || null, proxima_reunion: f.proxima_reunion || null };
+      const r = await SB().from("val_atletas").update(x).eq("id", atleta.id).select("id").maybeSingle();
+      setBusy(false);
+      if (r.error || !r.data) return setMsg(["mal", `No se ha podido guardar (${r.error ? fallo(r.error) : "ya no existe o no tienes acceso"}).`]);
+      setMsg(["ok", "Seguimiento guardado."]); alGuardar({ ...atleta, ...x });
+    };
+    return h("form", { onSubmit: guardar }, h("div", { className: "vl-grid tres" },
+      h(Texto, { label: "Profesional referente", value: f.referente, onChange: pon("referente"), list: "vl-profes" }),
+      h(Texto, { label: "Última reunión", type: "date", value: f.ultima_reunion, max: hoy(), onChange: pon("ultima_reunion") }),
+      h(Texto, { label: "Próxima reunión", type: "date", value: f.proxima_reunion, onChange: pon("proxima_reunion") })),
+      h("datalist", { id: "vl-profes" }, ["Marc", "Erik", "Sergio"].map((n) => h("option", { key: n, value: n }))),
+      h("div", { className: "vl-barra" }, h("button", { className: "axis-btn primary", disabled: busy }, busy ? "Guardando…" : "Guardar seguimiento"), msg && h("span", { role: "status" }, h(Chip, { c: msg[0] }, msg[1]))));
+  }
+
+  // Lista de pruebas. Cambiarla crea una versión nueva de la metodología: las valoraciones ya hechas no cambian.
+  function Biblioteca({ acceso, esAdmin, recargar }) {
+    const M = acceso.motores[acceso.vigente], fijos = new Set(M.RULES.flatMap((x) => x.a));
+    const [comunes, setComunes] = useState(M.G.filter((g) => g.core).map((g) => g.id)), [lista, setLista] = useState(M.A);
+    const [nuevo, setNuevo] = useState({ family: M.A[0].family, name: "" }), [msg, setMsg] = useState(""), [busy, setBusy] = useState(false);
+    const familias = [...new Set(M.A.map((x) => x.family))];
+    const cambiada = JSON.stringify(lista) !== JSON.stringify(M.A) || M.G.some((g) => !!g.core !== comunes.includes(g.id));
+    const anadir = (ev) => { ev.preventDefault(); const name = nuevo.name.trim(); if (!name) return; if (lista.some((x) => clave(x.name) === clave(name))) return setMsg("Ese analítico ya está en la lista."); setMsg(""); setLista([...lista, { family: nuevo.family, name }]); setNuevo({ ...nuevo, name: "" }); };
+    const guardar = async () => {
+      if (!window.confirm("¿Guardar la lista? Se usará en las valoraciones nuevas. Las que ya están empezadas siguen con la suya.")) return;
+      setBusy(true); setMsg("");
+      const r = await SB().rpc("val_guardar_biblioteca", { p_base: acceso.vigente, p_comunes: comunes, p_analiticos: lista });
+      if (r.error) { setBusy(false); return setMsg(`No se ha podido guardar (${fallo(r.error)}).`); }
+      recargar();
+    };
+    return h(Card, { titulo: "Lista de pruebas", extra: h(Chip, null, `Metodología ${acceso.vigente}`) },
+      h("p", { className: "vl-gris" }, esAdmin ? "Marca qué globales se hacen siempre y añade o quita analíticos. Las valoraciones ya empezadas no cambian." : "Solo un administrador puede cambiarla."),
+      h("h3", null, `Globales (${comunes.length} comunes)`),
+      h("div", { className: "vl-lista-g" }, M.G.map((g) => h("details", { key: g.id }, h("summary", null, h("b", null, g.name), g.cliente && h("span", null, g.cliente),
+        h("label", { className: "vl-check", onClick: (e) => e.stopPropagation() }, h("input", { type: "checkbox", disabled: !esAdmin, checked: comunes.includes(g.id), onChange: (e) => setComunes(e.target.checked ? [...comunes, g.id] : comunes.filter((x) => x !== g.id)) }), "Común")),
+        h("p", null, `«${g.cue}»`), h("p", { className: "vl-gris" }, g.setup), h("p", { className: "vl-gris" }, "Se puede marcar: " + g.checks.join(", ") + ".")))),
+      h("h3", null, `Analíticos (${lista.length})`),
+      h("div", { className: "vl-biblio" }, familias.map((f) => h("div", { key: f }, h("b", null, f), lista.filter((x) => x.family === f).map((x) => h("div", { key: x.name, className: "vl-entre vl-item" }, h("span", null, x.name),
+        esAdmin && !fijos.has(x.name) && h("button", { type: "button", className: "vl-quitar", "aria-label": `Quitar ${x.name}`, onClick: () => setLista(lista.filter((y) => y !== x)) }, "Quitar"), esAdmin && fijos.has(x.name) && h("small", { title: "Una regla lo propone, por eso no se puede quitar" }, "En uso")))))),
+      esAdmin && h("form", { className: "vl-barra", onSubmit: anadir },
+        h("select", { className: "axis-input vl-corto", "aria-label": "Región", value: nuevo.family, onChange: (e) => setNuevo({ ...nuevo, family: e.target.value }) }, familias.map((f) => h("option", { key: f }, f))),
+        h("input", { className: "axis-input vl-busca", "aria-label": "Nombre del analítico", placeholder: "Nombre del analítico nuevo", value: nuevo.name, onChange: (e) => setNuevo({ ...nuevo, name: e.target.value }) }),
+        h("button", { className: "axis-btn ghost", disabled: !nuevo.name.trim() }, "Añadir")),
+      M.POSTURA.length > 0 && h(React.Fragment, null, h("div", { className: "vl-entre" }, h("h3", null, "Qué mirar según la postura"), M.propuesta && h(Chip, { c: "ojo" }, "Propuesta, pendiente de Marc")),
+        h("div", { className: "vl-lista" }, M.POSTURA.map((z) => h("div", { key: z.key, className: "vl-sub" }, h("b", null, z.title), h("p", null, z.pregunta),
+          h("p", { className: "vl-gris" }, "Sale con: " + M.P.flatMap((f) => f.opts.map((o) => `${f.label}: ${o}`)).filter((x) => z.match.test(x)).join(" · ")), h("p", { className: "vl-gris" }, "Mirar en: " + z.g.map((id) => M.prueba(id).name).join(", ")))))),
+      msg && h(Nota, { c: "mal" }, msg),
+      esAdmin && cambiada && h("div", { className: "vl-barra" }, h(Btn, { tipo: "primary", disabled: busy || !comunes.length, onClick: guardar }, busy ? "Guardando…" : "Guardar la lista"), h(Btn, { onClick: () => { setLista(M.A); setComunes(M.G.filter((g) => g.core).map((g) => g.id)); setMsg(""); } }, "Descartar cambios"), !comunes.length && h("span", { className: "vl-gris" }, "Tiene que haber al menos una común.")));
   }
 
   function Accesos({ yo }) {
@@ -335,7 +402,7 @@
     if (!s) return h("div", { className: "vl-page" }, h("div", null, h(Btn, { onClick: volver }, "← Valoraciones")), msg ? h(Nota, { c: "mal" }, msg, " ", h(Btn, { onClick: () => cargar() }, "Reintentar")) : h("p", { className: "vl-gris" }, "Cargando…"));
 
     const M = acceso.motores[fila.metodologia], cerrada = fila.estado === "cerrada";
-    const info = { nombre: atleta.nombre, ficticio: atleta.ficticio, fecha: dmy(fila.fecha) };
+    const info = { nombre: atleta.nombre, ficticio: atleta.ficticio, fecha: dmy(fila.fecha), referente: atleta.referente || "", ultima: dmy(atleta.ultima_reunion), proxima: dmy(atleta.proxima_reunion) };
     const setEtapa = (i) => { setEtapaRaw(i); window.scrollTo(0, 0); };
     const cambiarEstado = async (estado) => {
       if (estado === "borrador") {
@@ -345,7 +412,7 @@
       await guardar({ estado });
     };
     const G = { ok: ["ok", guardado.at ? `Guardado ${cuando(guardado.at).slice(-5)}` : "Guardado"], pendiente: ["", "Guardando…"], guardando: ["", "Guardando…"], error: ["mal", "Sin guardar"], conflicto: ["mal", "Sin guardar"] }[guardado.st];
-    const vista = { s, mut, M, info, cerrada, setEtapa, sel, setSel, segundos, fila, acceso, cambiarEstado, guardado, atleta };
+    const vista = { s, mut, M, info, cerrada, setEtapa, sel, setSel, segundos, fila, acceso, cambiarEstado, guardado, atleta, setAtleta };
     return h("div", { className: "vl-page" },
       h("div", { className: "vl-cab" },
         h(Btn, { onClick: volver }, "← Valoraciones"),
@@ -382,28 +449,43 @@
       h(Card, { titulo: "Conocer al atleta" },
         h("div", { className: "vl-grid" },
           h(Toques, { label: "Servicio", value: p.service, opts: ["The AXIS Club", "Entrenamiento 1:1"], onChange: pon("service") }),
-          h(Toques, { label: "Experiencia", value: p.experience, opts: ["Inicial", "Intermedia", "Avanzada"], nada: "", onChange: pon("experience") }),
           h(Toques, { label: "Edad (franja)", value: p.age, opts: ["18–29", "30–39", "40–49", "50–59", "60+", "Otra"], nada: "", onChange: pon("age") }),
           h(Toques, { label: "Tiempo disponible (minutos)", value: String(s.budget), opts: ["30", "45", "60", "75", "90"], onChange: (v) => mut((n) => { n.budget = v; }) }),
-          T("goals", "Objetivos y motivación"), T("activity", "Actividad actual / deporte"), T("work", "Contexto laboral"), T("availability", "Disponibilidad semanal"), T("sleep", "Sueño / recuperación"), T("stress", "Estrés percibido")),
+          T("goals", "Objetivos y motivación")),
+        h("details", { className: "vl-mas" }, h("summary", null, "Más datos (opcional)"), h("div", { className: "vl-grid" },
+          h(Toques, { label: "Experiencia", value: p.experience, opts: ["Inicial", "Intermedia", "Avanzada"], nada: "", onChange: pon("experience") }),
+          T("activity", "Actividad actual / deporte"), T("work", "Contexto laboral"), T("availability", "Disponibilidad semanal"), T("sleep", "Sueño / recuperación"), T("stress", "Estrés percibido"))),
         h("p", { className: "vl-gris" }, p.service === "The AXIS Club" ? "Club: prioriza hallazgos que puedan cambiar una tarea de grupo, la supervisión o la adaptación durante la clase." : "1:1: amplía contrastes y analíticos solo cuando puedan orientar decisiones individualizadas.")),
       h(Card, { titulo: "Historia y seguridad" },
         !info.ficticio && h("label", { className: "vl-check" }, h("input", { type: "checkbox", checked: !!s.informado, onChange: (e) => mut((n) => { n.informado = e.target.checked; }) }), "El cliente está informado y ha aceptado que guardemos sus datos de salud"),
         h("div", { className: "vl-grid" },
-          T("history", "Antecedentes, lesiones y cirugías"), T("meds", "Condiciones / medicación / restricciones"), T("current", "Tratamiento o seguimiento actual"), T("pain", "Molestias actuales: zona, contexto, evolución"),
+          T("pain", "Lesiones y molestias actuales: zona, cuándo, evolución"), T("history", "Lesiones y cirugías anteriores"), T("meds", "Patologías, medicación y restricciones"), T("current", "Tratamiento o seguimiento actual"),
           h(Toques, { label: "Cribado externo (PAR-Q+ u otro)", value: p.screen, opts: ["Pendiente", "Revisado por profesional", "No completado"], onChange: pon("screen") }),
           h(Toques, { label: "Decisión de seguridad", value: p.safety, opts: ["Pendiente", "Continuar según criterio profesional", "Posponer / derivar", "No realizar"], onChange: pon("safety") }),
           T("safetyNote", "Justificación profesional de seguridad")),
         h(Seguridad, { s, M })));
   }
 
-  function Postura({ s, mut, M, cerrada }) {
+  // Zonas que la postura invita a mirar en movimiento. No son hipótesis: eso lo decide lo que se ve al moverse.
+  function Zonas({ s, M, ir }) {
+    const z = M.zonas(s);
+    if (!M.POSTURA.length) return null;
+    return h(Card, { titulo: "Qué mirar según la postura", extra: M.propuesta && h(Chip, null, "Propuesta, pendiente de Marc") },
+      !z.length ? h("div", { className: "vl-vacio" }, "Marca lo que veas en la postura y aquí saldrá en qué fijarte al moverse.")
+        : z.map((x) => h("div", { key: x.key, className: "vl-sub" },
+          h("div", { className: "vl-entre" }, h("b", null, x.title), h(Chip, { c: x.estado === "También se ve en movimiento" ? "ojo" : x.estado === "Por comprobar" ? "" : "ok" }, x.estado)),
+          h("p", null, x.pregunta), h("small", { className: "vl-gris" }, "Por la postura: " + x.hits.join(" · ")),
+          h("div", { className: "vl-barra" }, x.g.map((id) => h(Btn, { key: id, onClick: () => ir(id) }, "Ver " + M.prueba(id).name))))));
+  }
+
+  function Postura({ s, mut, M, cerrada, setSel, setEtapa }) {
     const pon = (k) => (v) => mut((n) => { n.posture[k] = v; });
-    return h(Bloque, { cerrada }, h(Card, { titulo: "Organización postural" },
+    const ir = (id) => { setSel({ id, side: sides(M.prueba(id))[0] }); setEtapa(2); };
+    return h(React.Fragment, null, h(Bloque, { cerrada }, h(Card, { titulo: "Organización postural" },
       h(Nota, null, "Son orientaciones estáticas, no mediciones: no deduzcas de ellas rango, rigidez, fuerza ni la posición real del centro de masas. Lo que merezca contraste, compruébalo en movimiento."),
       h("div", { className: "vl-grid" }, M.P.map((f) => h(Toques, { key: f.label, label: f.label, value: s.posture[f.label], opts: f.opts, nada: U, onChange: pon(f.label) })),
         h(Texto, { label: "Observaciones periféricas, respiratorias y asimetrías", largo: true, value: s.posture.notes, onChange: pon("notes") }),
-        h(Texto, { label: "Hipótesis posturales a contrastar (no diagnósticos)", largo: true, value: s.posture.hypotheses, onChange: pon("hypotheses") }))));
+        h(Texto, { label: "Hipótesis posturales a contrastar (no diagnósticos)", largo: true, value: s.posture.hypotheses, onChange: pon("hypotheses") })))), h(Zonas, { s, M, ir }));
   }
 
   function Globales({ s, mut, M, cerrada, sel, setSel }) {
@@ -415,16 +497,26 @@
       if (hecho && !window.confirm("¿Cambiar el estado? Se borrarán las observaciones de esta prueba.")) return;
       reg((x, n) => { if (v === "Realizado") x.status = v; else n.records[k] = { ...rec(), status: v, reason: x.reason }; });
     };
-    const cpEstado = (v) => {
-      if (v !== "Hallazgos registrados" && r.checks.length && !window.confirm("¿Eliminar los checkpoints?")) return;
-      reg((x) => { x.checkpointState = v; if (v !== "Hallazgos registrados") x.checks = []; });
+    // Un toque añade lo que se ha visto; otro toque lo quita. Solo queda decir lado y fase.
+    const visto = (b) => {
+      const ya = r.checks.filter((c) => c.behavior === b);
+      if (ya.some((c) => c.side || c.phase) && !window.confirm(`¿Quitar «${b}»?`)) return;
+      reg((x) => { x.checks = ya.length ? x.checks.filter((c) => c.behavior !== b) : x.checks.concat([{ behavior: b, side: "", phase: "", consistency: "No evaluada" }]); x.checkpointState = x.checks.length ? "Hallazgos registrados" : "No evaluados"; });
     };
+    // Siguiente prueba común por resolver, empezando por el otro lado de la actual.
+    const orden = M.G.filter((x) => x.core || x.id === g.id).flatMap((x) => sides(x).map((sd) => ({ id: x.id, side: sd })));
+    const porHacer = (y) => { const q = s.records[rid(M.prueba(y.id), y.side)] || rec(); return q.status === "No evaluado" || errors(q, M.prueba(y.id)).length > 0; };
+    const aqui = orden.findIndex((y) => y.id === g.id && y.side === side), sig = [...orden.slice(aqui + 1), ...orden.slice(0, aqui)].find(porHacer);
+    const seguir = () => { if (sig) { setSel(sig); window.scrollTo(0, 0); } };
+    const rapido = (x) => { mut((n) => { n.records[k] = { ...rec(), ...x }; }); seguir(); };
+    const pistas = M.zonas(s).filter((z) => z.g.includes(g.id));
     return h("div", { className: "vl-dos" },
       h("div", null, h(Seguridad, { s, M }), h(Bloque, { cerrada }, h(Card, null,
         h("div", { className: "vl-entre" }, h("div", null, h("small", { className: "vl-gris" }, `${g.id} · ${g.core ? "Referencia común" : "Dirigido"}`), h("h2", null, g.name)), h(Chip, { c: hecho && !er.length ? "ok" : "" }, r.status)),
         h("p", { className: "vl-gris" }, g.setup),
         h("div", { className: "vl-cue" }, h("small", null, "Dile exactamente esto"), `«${g.cue}»`),
         h("p", { className: "vl-gris" }, "Observa primero sin corregir. Detén la prueba si no es segura."),
+        pistas.length > 0 && h(Nota, null, h("b", null, "Por la postura, fíjate en esto"), h("ul", null, pistas.map((z) => h("li", { key: z.key }, z.pregunta)))),
         g.side ? h(Toques, { label: g.side, value: side, opts: sides(g).map((x) => { const rr = s.records[rid(g, x)]; return [x, x + (rr && isValid(rr, g) ? " ✓" : "")]; }), onChange: (v) => setSel({ id: g.id, side: v }) }) : h("p", { className: "vl-gris" }, "Tarea bilateral: no lleva lado."),
         h(Toques, { label: "Estado de ejecución", value: r.status, opts: ["No evaluado", "Realizado", "Omitido", "Interrumpido"], onChange: estado }),
         hecho && h(React.Fragment, null,
@@ -433,19 +525,23 @@
             h(Toques, { label: "Consistencia global", value: r.consistency, opts: ["Aislada", "Recurrente", "Variable"], nada: "No evaluada", onChange: (v) => reg((x) => { x.consistency = v; }) }),
             h(Toques, { label: "Síntomas", value: r.symptoms, opts: SINTOMAS, nada: "No evaluados", tonos: { "Con síntomas": "rojo" }, onChange: (v) => reg((x) => { x.symptoms = v; }) })),
           r.symptoms === "Con síntomas" && h(Texto, { label: "Detalle de síntomas (obligatorio)", largo: true, value: r.detail, onChange: (v) => reg((x) => { x.detail = v; }) }),
-          h("h3", null, "Checkpoints descriptivos"),
-          h(Toques, { label: "Estado", value: r.checkpointState, opts: ["No evaluados", "Sin hallazgos seleccionados", "Hallazgos registrados"], onChange: cpEstado }),
+          h("div", { className: "vl-campo", role: "group", "aria-label": "Qué has visto" }, h("h3", null, "Qué has visto"),
+            h("div", { className: "vl-toques" }, g.checks.map((b) => { const on = r.checks.some((c) => c.behavior === b); return h("button", { key: b, type: "button", "aria-pressed": on, className: on ? "on" : "", onClick: () => visto(b) }, b); }),
+              h("button", { type: "button", "aria-pressed": r.checkpointState === "Sin hallazgos seleccionados", className: r.checkpointState === "Sin hallazgos seleccionados" ? "on" : "", onClick: () => { if (!r.checks.length || window.confirm("¿Quitar lo que has marcado?")) reg((x) => { x.checks = []; x.checkpointState = "Sin hallazgos seleccionados"; }); } }, "Nada de esto"))),
           r.checks.map((c, i) => { const pon = (q) => (v) => reg((x) => { x.checks[i][q] = v; }); return h("div", { key: i, className: "vl-sub" },
-            h("div", { className: "vl-entre" }, h("b", null, `Checkpoint ${i + 1}`), h("button", { type: "button", className: "vl-quitar", onClick: () => reg((x) => { x.checks.splice(i, 1); if (!x.checks.length) x.checkpointState = "No evaluados"; }) }, "Eliminar")),
+            h("div", { className: "vl-entre" }, h("b", null, c.behavior || `Hallazgo ${i + 1}`), h("button", { type: "button", className: "vl-quitar", onClick: () => reg((x) => { x.checks.splice(i, 1); if (!x.checks.length) x.checkpointState = "No evaluados"; }) }, "Eliminar")),
             h("div", { className: "vl-grid" },
-              h(Lista, { label: "Conducta observada", value: c.behavior, vacio: "Elegir…", opts: g.checks, onChange: pon("behavior") }),
-              h(Lista, { label: "Fase", value: c.phase, vacio: "Elegir…", opts: g.phases, onChange: pon("phase") }),
               h(Toques, { label: "Lado del hallazgo", value: c.side, opts: ["Derecha", "Izquierda", "Bilateral", "Central", "Indeterminada"], nada: "", onChange: pon("side") }),
-              h(Toques, { label: "Consistencia", value: c.consistency, opts: ["Aislada", "Recurrente", "Variable", "No evaluada"], nada: "", onChange: pon("consistency") }))); }),
-          h("div", null, h(Btn, { onClick: () => reg((x) => { x.checkpointState = "Hallazgos registrados"; x.checks.push({ behavior: "", side: "", phase: "", consistency: "" }); }) }, "+ Añadir checkpoint")),
+              h(Toques, { label: "Fase", value: c.phase, opts: g.phases, nada: "", onChange: pon("phase") }),
+              h(Toques, { label: "Consistencia", value: c.consistency, opts: ["Aislada", "Recurrente", "Variable", "No evaluada"], nada: "No evaluada", onChange: pon("consistency") })),
+            h("div", null, h("button", { type: "button", className: "vl-enlace", onClick: () => reg((x) => { x.checks.splice(i + 1, 0, { ...c, side: "", phase: "" }); }) }, "También en otro lado o fase"))); }),
           h(Texto, { label: "Observaciones adicionales", largo: true, value: r.notes, onChange: (v) => reg((x) => { x.notes = v; }) })),
         !hecho && r.status !== "No evaluado" && h(Texto, { label: "Motivo de omisión o interrupción", largo: true, value: r.reason, onChange: (v) => reg((x) => { x.reason = v; }) }),
-        er.length > 0 && h(Nota, { c: "ojo" }, h("ul", null, er.map((x) => h("li", { key: x }, x))))))),
+        er.length > 0 && h(Nota, { c: "ojo" }, h("ul", null, er.map((x) => h("li", { key: x }, x)))),
+        r.status === "No evaluado" && h("div", { className: "vl-barra" },
+          h(Btn, { tipo: "primary", onClick: () => rapido({ status: "Realizado", symptoms: "Sin síntomas", checkpointState: "Sin hallazgos seleccionados", notes: "Sin nada que destacar." }) }, "Hecha: bien y sin síntomas"),
+          h(Btn, { onClick: () => rapido({ status: "Omitido", reason: "Falta de tiempo" }) }, "Omitir por tiempo")),
+        r.status !== "No evaluado" && !er.length && sig && h("div", null, h(Btn, { tipo: "primary", onClick: seguir }, `Siguiente: ${M.prueba(sig.id).name}${sig.side === "Bilateral" ? "" : " · " + sig.side} →`))))),
       h(Card, { titulo: "Pruebas", extra: h(Chip, null, `${M.coreProgress(s)}/${M.comunes} comunes`), className: "vl-pruebas" },
         [[true, "Comunes"], [false, "Dirigidas"]].map(([c, t]) => h("div", { key: t }, h("small", { className: "vl-gris" }, t), M.G.filter((x) => !!x.core === c).map((x) => {
           const n = sides(x).filter((sd) => isValid(s.records[rid(x, sd)] || rec(), x)).length, tot = sides(x).length;
@@ -467,6 +563,7 @@
       if (q.type === "Contraste") { mut((n) => n.contrasts.push(nuevoContraste(q.hyp, q.id))); return setEtapa(4); }
       mut((n) => n.analytics.push(nuevoAnalitico(q.hyp, q.id))); setEtapa(5);
     };
+    const ir = (id) => { setSel({ id, side: sides(M.prueba(id))[0] }); setEtapa(2); };
     return h(React.Fragment, null, h(Seguridad, { s, M }),
       h("div", { className: "vl-cifras" }, [[`${M.coreProgress(s)}/${M.comunes}`, "Referencias comunes resueltas"], [e.h.length, "Hipótesis descriptivas"], [`${resto} min`, "Tiempo restante estimado"]].map(([v, l]) => h("div", { key: l }, h("b", null, v), h("span", null, l)))),
       h(Card, { titulo: "Hipótesis a contrastar" },
@@ -475,6 +572,7 @@
         e.h.map((x) => h("div", { key: x.key, className: "vl-sub" }, h("div", { className: "vl-entre" }, h("b", null, x.title), h(Chip, { c: "ojo" }, x.status)),
           h("ul", null, x.hits.map((f, i) => h("li", { key: i }, `${f.source}${f.side === "Bilateral" ? "" : " (" + f.side.toLowerCase() + ")"}: ${f.text}`))),
           h("small", { className: "vl-gris" }, `Contrastes: ${x.linkedC.length} · Analíticos: ${x.linkedA.length}`)))),
+      M.zonas(s).length > 0 && h(Zonas, { s, M, ir }),
       h(Bloque, { cerrada }, h(Card, { titulo: "Qué hacer ahora" },
         h("p", { className: "vl-gris" }, "No hace falta agotar la lista: haz solo lo que pueda cambiar una decisión."),
         !e.q.length && h("div", { className: "vl-vacio" }, "Sin sugerencias adicionales."),
@@ -535,28 +633,39 @@
     a.href = url; a.download = nombre; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 10000);
   }
+  const TITULOS = new Set(["ANAMNESIS", "OBSERVACIONES POSTURALES", "QUÉ COMPROBAR SEGÚN LA POSTURA", "OBSERVACIONES GLOBALES", "CONTRASTES", "ANALÍTICOS CUALITATIVOS", "ANALÍTICOS", "HIPÓTESIS PENDIENTES DE INTERPRETACIÓN", "OBJETIVOS DE MOVIMIENTO", "EVERY DAY WORK", "EN SALA", "EN CLASE", "EN SESIÓN", "DECISIONES", "DECISIÓN", "SEGUIMIENTO", "OBJETIVO", "LESIONES Y MOLESTIAS", "SÍNTOMAS DURANTE LA VALORACIÓN", "EN QUÉ FIJARTE", "QUÉ TRABAJAR", "QUEDA POR MIRAR"]);
   // Los títulos de cada bloque del informe van en MAYÚSCULAS al principio de la línea.
-  const esTitulo = (l) => /^[A-ZÁÉÍÓÚÑ]{2}[A-ZÁÉÍÓÚÑ ]+(\(.*\))?$/.test(l);
-  const Papel = ({ texto, titulo }) => h("div", { className: "vl-papel" }, h("h2", null, titulo), texto.split("\n").map((l, i) => esTitulo(l) ? h("h3", { key: i }, l) : l.trim() ? h("p", { key: i }, l) : null));
-  function imprimir(nodo) {
-    const d = document.createElement("div");
-    d.id = "vl-impresion"; d.appendChild(nodo.cloneNode(true));
-    document.body.appendChild(d); document.body.classList.add("vl-imprimiendo");
-    const fin = () => { document.body.classList.remove("vl-imprimiendo"); d.remove(); window.removeEventListener("afterprint", fin); };
-    window.addEventListener("afterprint", fin);
-    window.print();
+  const esTitulo = (l) => /^[A-ZÁÉÍÓÚÑ]{2}[A-ZÁÉÍÓÚÑ ]+(\(.*\))?$/.test(l) && TITULOS.has(l.replace(/ *\(.*/, ""));
+  const Papel = ({ texto, titulo }) => h("div", { className: "vl-papel" }, h("h2", null, titulo), texto.split("\n").map((l, i) => esTitulo(l) ? h("h3", { key: i }, l) : l.startsWith("- ") ? h("p", { key: i, className: "vl-punto" }, l.slice(2)) : l.trim() ? h("p", { key: i }, l) : null));
+  // Vista previa: son las mismas páginas que se descargan en el PDF.
+  function Paginas({ datos }) {
+    const [, listas] = useState(0);
+    useEffect(() => { let vivo = true; AxisValPdf.letras().then(() => vivo && listas((n) => n + 1)); return () => { vivo = false; }; }, []);
+    const html = useMemo(() => AxisValPdf.paginas(datos).join(""), [JSON.stringify(datos), AxisValPdf.listas()]);
+    return h("div", { className: "vl-paginas", dangerouslySetInnerHTML: { __html: html } });
   }
 
-  function Informes({ s, mut, M, info, cerrada, fila, acceso, cambiarEstado, guardado }) {
-    const [i, setI] = useState(0), [copiado, setCopiado] = useState(""), [versiones, setVersiones] = useState([]), [ver, setVer] = useState("");
-    const papel = useRef(null);
+  function Informes({ s, mut, M, info, cerrada, fila, acceso, cambiarEstado, guardado, atleta, setAtleta }) {
+    const [i, setI] = useState(2), [bajando, setBajando] = useState(""), [copiado, setCopiado] = useState(""), [versiones, setVersiones] = useState([]), [ver, setVer] = useState("");
     const ve = M.validationErrors(s, info), v = s.validation, pon = (k) => (x) => mut((n) => { n.validation[k] = x; }, true);
     useEffect(() => { let vivo = true; (async () => { const r = await SB().from("val_historial").select("id, revision, metodologia, datos, cerrada_por, cerrada_at").eq("valoracion_id", fila.id).order("revision", { ascending: false }); if (vivo && !r.error) setVersiones(r.data); })(); return () => { vivo = false; }; }, [fila.id, fila.estado]);
     const vieja = versiones.find((x) => String(x.id) === ver), mv = vieja && acceso.motores[vieja.metodologia];
-    const texto = vieja && mv ? mv.reports({ ...fresh(), ...vieja.datos }, info)[i] : M.reports(s, info)[i];
-    const nombre = `${INFORMES[i].replace(" ", "_")}_${info.nombre.normalize("NFD").replace(/[^a-z0-9]+/gi, "_")}_${fila.fecha}.txt`;
+    const sv = vieja && mv ? { ...fresh(), ...vieja.datos } : s, mm = vieja && mv ? mv : M, titulos = INFORMES(sv.profile.service);
+    const texto = mm.reports(sv, info)[i], cliente = i === 2 ? mm.paraCliente(sv, info) : null;
+    const plan = { ...fresh().plan, ...(s.plan || {}) }, ponPlan = (k) => (x) => mut((n) => { n.plan = { ...fresh().plan, ...(n.plan || {}), [k]: x }; }, true);
+    const quien = info.nombre.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/gi, "_");
+    const nombre = `${titulos[i].replace(/ /g, "_")}_${quien}_${fila.fecha}.pdf`;
+    const bajarPdf = async () => { setBajando("…"); try { await AxisValPdf.descargar(cliente || { titulo: `Valoración · ${titulos[i]}`, nombre: info.nombre, detalle: [sv.profile.service, info.fecha, texto.includes("PRELIMINAR") ? "Preliminar, pendiente de validar" : "Revisado por profesional", info.ficticio && "Caso de prueba"].filter(Boolean).join(" · "), texto, esTitulo }, cliente ? `Valoracion_AXIS_${quien}_${fila.fecha}.pdf` : nombre); setBajando(""); } catch (e) { setBajando(`No se ha podido crear el PDF (${fallo(e)}).`); } };
     const copiar = async () => { try { await navigator.clipboard.writeText(texto); setCopiado("✓ Copiado"); } catch (e) { setCopiado("No se ha podido copiar"); } setTimeout(() => setCopiado(""), 2500); };
     return h(React.Fragment, null,
+      h(Card, { titulo: "Conclusiones y plan" },
+        h("p", { className: "vl-gris" }, "Esto es lo que alimenta los informes. Escribe un punto por línea."),
+        h(Bloque, { cerrada }, h("div", { className: "vl-grid" },
+          h(Texto, { label: "Qué vamos a trabajar (objetivos de movimiento) · cliente y equipo", largo: true, value: plan.movimiento, onChange: ponPlan("movimiento"), placeholder: "Mejorar la movilidad del tobillo" }),
+          h(Texto, { label: "Every Day Work · cliente y equipo", largo: true, value: plan.edw, onChange: ponPlan("edw"), placeholder: "90-90 Breathing" }),
+          h(Texto, { label: "Mensaje para el cliente (opcional)", largo: true, value: plan.cliente, onChange: ponPlan("cliente"), placeholder: "Qué has visto, con tus palabras" }),
+          h(Texto, { label: "Qué tener en cuenta en sala · solo equipo", largo: true, value: plan.sala, onChange: ponPlan("sala"), placeholder: "Variantes, límites, qué vigilar" }))),
+        h("h3", null, "Seguimiento"), h(Seguimiento, { key: atleta.id, atleta, alGuardar: setAtleta })),
       h(Card, { titulo: "Validación profesional", extra: h(Chip, { c: ve.length ? "ojo" : "ok" }, ve.length ? "Preliminar" : "Lista para cerrar") },
         h(Bloque, { cerrada }, h("div", { className: "vl-grid" },
           h(Texto, { label: "Profesional que valida", value: v.name, onChange: pon("name") }),
@@ -566,11 +675,12 @@
         !cerrada && h("div", { className: "vl-barra" }, h(Btn, { tipo: "primary", disabled: ve.length > 0 || guardado.st === "guardando" || guardado.st === "conflicto", onClick: () => cambiarEstado("cerrada") }, "Cerrar valoración"), h("span", { className: "vl-gris" }, "Al cerrarla queda fija. Se puede reabrir y se conserva la versión anterior."))),
       h(Card, null,
         h("div", { className: "vl-barra" },
-          h("div", { className: "ct-seg", role: "group", "aria-label": "Informe" }, INFORMES.map((t, n) => h("button", { key: t, type: "button", className: i === n ? "on" : "", "aria-pressed": i === n, onClick: () => setI(n) }, t))),
+          h("div", { className: "ct-seg", role: "group", "aria-label": "Informe" }, titulos.map((t, n) => h("button", { key: t, type: "button", className: i === n ? "on" : "", "aria-pressed": i === n, onClick: () => setI(n) }, t))),
           versiones.length > 0 && h("select", { className: "axis-input vl-corto", "aria-label": "Versión", value: ver, onChange: (e) => setVer(e.target.value) }, h("option", { value: "" }, "Versión actual"), versiones.map((x) => h("option", { key: x.id, value: String(x.id) }, `Cerrada el ${cuando(x.cerrada_at)}`))),
-          h("span", { className: "vl-der" }, h(Btn, { onClick: copiar }, copiado || "Copiar"), h(Btn, { onClick: () => descargar(nombre, texto, "text/plain") }, "Descargar TXT"), h(Btn, { onClick: () => imprimir(papel.current) }, "Imprimir / PDF"))),
-        i === 2 && M.safetyHold(s) && !vieja && h(Nota, { c: "ojo" }, "Este es el informe para el cliente. Revísalo antes de entregarlo: la seguridad sigue pendiente."),
-        h("div", { ref: papel }, h(Papel, { texto, titulo: INFORMES[i] }))));
+          h("span", { className: "vl-der" }, h(Btn, { onClick: copiar }, copiado || "Copiar"), h(Btn, { tipo: "primary", disabled: bajando === "…", onClick: bajarPdf }, bajando === "…" ? "Creando el PDF…" : "Descargar PDF"))),
+        bajando.length > 1 && h(Nota, { c: "mal" }, bajando),
+        i === 2 && M.safetyHold(s) && !vieja && h(Nota, { c: "ojo" }, "No se lo envíes todavía: la revisión de seguridad sigue pendiente."),
+        cliente ? h(Paginas, { datos: cliente }) : h(Papel, { texto, titulo: `Valoración · ${titulos[i]}` })));
   }
 
   window.AxisValoraciones = { Pestana };
