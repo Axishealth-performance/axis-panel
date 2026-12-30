@@ -84,30 +84,33 @@
   const larga = (f) => { const p = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(f || ""); return p && MESES[p[2] - 1] ? `${+p[1]} de ${MESES[p[2] - 1]} de ${p[3]}` : f || ""; };
   const veces = (n) => (n === 1 ? "Lo vimos una vez" : `Lo vimos ${n} veces`);
 
-  // Textos fijos, con la voz de AXIS (guía de tono y web). La frase de marca y Live in Loop salen una vez cada una, donde pesan.
+  // Textos fijos. Salen del brand book, de la guía de tono y de la web: antes de cambiar uno, mirar cómo lo dicen ahí.
+  // Cada claim aparece una sola vez: el eje en la portada, los atletas al abrir y Live in Loop al cerrar.
   const VOZ = {
-    marca: "No entrenamos personas, construimos atletas.",
-    atleta: "No hace falta competir. Ser atleta es cuidarte, entrenar porque forma parte de tu vida e ir construyendo hábitos. Por eso te valoramos con el mismo rigor que a un deportista: primero vemos cómo te mueves y, desde ahí, decidimos contigo qué toca.",
-    foco: "Lo que ha salido mientras te movías. Sobre esto construimos.",
+    claim: "Todo empieza contigo.",
+    atletas: "No entrenamos personas.\nConstruimos atletas.",
+    atleta: "Para nosotros, un atleta no es alguien que compite. Es alguien que se cuida, entrena porque forma parte de quien es y tiene hábitos sólidos. Da igual tu punto de partida: el rigor es el mismo. Lo que cambia es el plan, porque no hay dos personas iguales.",
+    hoy: "No es un examen: es la base de tu plan. Aquí es donde más hemos visto que trabajar.",
+    detalle: "Lo que hemos observado en cada uno, dicho claro.",
     base: "En estos movimientos no hemos visto nada concreto que ajustar.",
-    plan: "Lo iremos ajustando según respondas en cada sesión.",
-    edw: "Lo que haces cada día es lo que crea el hábito. Márcalo cuando lo tengas.",
-    loop: "Eso es Live in Loop. Y si algo te molesta o te surge una duda, no esperes a ese día: escríbenos y lo vemos."
+    plan: "Salen de lo que hemos visto en tu valoración. Cada decisión tiene un porqué.",
+    edw: "Tu trabajo personal de cada día, definido a partir de tu valoración. Marca los días que lo hagas.",
+    loop: (f) => `Revisamos, medimos y ajustamos para volver a empezar desde más arriba. ${f ? `Contigo lo hacemos el ${f}. Hasta entonces` : "Mientras tanto"} tienes detrás a un equipo que conoce tu caso: entrenamiento, fisioterapia, nutrición y mindset. Si algo te molesta o te surge una duda, escríbenos y lo vemos.`
   };
   function portada(d) {
-    const pila = d.nombre.trim().split(/\s+/)[0] || "", fin = "estás en el Loop";
+    const pila = d.nombre.trim().split(/\s+/)[0] || "", fin = "el eje eres tú";
     let c = luz("portada", 0, 0, W, H, 0) + (logo ? `<image x="${M}" y="${M}" width="${LOGO[0]}" height="${LOGO[1]}" href="${logo}" xlink:href="${logo}"/>` : "");
     const aviso = [d.borrador && "Borrador, pendiente de revisar", d.prueba && "Ejemplo con datos inventados"].filter(Boolean);
     aviso.forEach((t, i) => { c += chip(W - M, M + 8 + i * 28, t, C.ambarSuave, C.ambarTexto, "end"); });
     // Panel de abajo: con lo que vino la persona y los datos de la cita
-    const datos = [[larga(d.fecha), d.servicio], d.referente && [d.referente, "Te acompaña en el proceso"], d.proxima && [larga(d.proxima), "Tu próxima revisión"]].filter(Boolean);
+    const datos = [[larga(d.fecha), d.servicio], d.referente && [d.referente, "Tu profesional en AXIS"], d.proxima && [larga(d.proxima), "Tu próxima revisión"]].filter(Boolean);
     const x = 20, w = W - 40, p = 30, aw = w - 2 * p, meta = d.objetivo || "Lo concretamos contigo.";
     let z = 21, ls = partir(meta, "m", z, aw); if (ls.length > 4) { z = 15; ls = partir(meta, "m", z, aw, 11); }
     const il = Math.round(z * 1.36), h = 52 + ls.length * il + 82, y = H - 20 - h, cw = aw / datos.length;
     let t = 58; while (t > 26 && Math.max(ancho(pila + ",", "m", t), ancho(fin, "m", t)) > A - 6) t -= 2;
     const base = y - 84;
-    c += (pila ? texto(M, base - t * 1.04, pila + ",", "m", t, C.blanco) : "") + texto(M, base, pila ? fin : "Estás en el Loop", "m", t, C.blanco) + texto(M + 2, y - 42, VOZ.marca, "m", 17, C.blanco);
-    c += caja(x, y, w, h, 34, C.blanco) + texto(x + p, y + 37, d.objetivo ? "Tu objetivo, que ahora también es el nuestro" : "Tu objetivo", "r", 12.5, C.gris) + parrafo(x + p, y + 42 + il, ls, "m", z, C.tinta, il);
+    c += (pila ? texto(M, base - t * 1.04, pila + ",", "m", t, C.blanco) : "") + texto(M, base, pila ? fin : "El eje eres tú", "m", t, C.blanco) + texto(M + 2, y - 42, VOZ.claim, "m", 21, C.blanco);
+    c += caja(x, y, w, h, 34, C.blanco) + texto(x + p, y + 37, "Lo que quieres conseguir", "r", 12.5, C.gris) + parrafo(x + p, y + 42 + il, ls, "m", z, C.tinta, il);
     const yd = y + h - 64;
     datos.forEach(([v, l], i) => { const xd = x + p + i * cw; c += texto(xd, yd + 18, partir(v, "s", 13, cw - 12, 1)[0], "s", 13, C.verde) + texto(xd, yd + 34, partir(l, "r", 10.5, cw - 12, 1)[0], "r", 10.5, C.gris); });
     return c;
@@ -118,7 +121,7 @@
     const abrir = () => { c = luz("claro", 0, 0, W, H, 0); y = 46; };
     const nueva = () => { pags.push(c); abrir(); };
     const cabe = (h) => { if (y + h > TOPE && y > 46) nueva(); };
-    const titulo = (t, sigue, nota) => { const alto = nota ? 58 : 40; if (y > 46) y += 13; cabe(alto + (sigue || 0)); c += texto(M, y + 20, t, "m", 25, C.tinta) + (nota ? texto(M, y + 40, nota, "r", 12.5, C.gris) : ""); y += alto; };
+    const titulo = (t, sigue, nota) => { const ls = t.split("\n"), mas = (ls.length - 1) * 30, alto = (nota ? 58 : 40) + mas; if (y > 46) y += 13; cabe(alto + (sigue || 0)); c += parrafo(M, y + 20, ls, "m", 25, C.tinta, 30) + (nota ? texto(M, y + 40 + mas, nota, "r", 12.5, C.gris) : ""); y += alto; };
     // Una lista que cabe entera en una página no se parte: pasa completa a la siguiente.
     const junta = (base, fs) => { const h = base + fs.reduce((s, f) => s + f.h, 0); return h <= TOPE - 46 - 58 ? h : base + fs[0].h; };
     abrir();
@@ -128,17 +131,19 @@
       let ls = partir(t, "r", 15.5, A - 40);
       while (ls.length) { cabe(Math.min(ls.length, 3) * 23); const n = Math.max(1, Math.min(ls.length, Math.floor((TOPE - y) / 23))); c += parrafo(M, y + 14, ls.slice(0, n), "r", 15.5, C.tinta, 23); ls = ls.slice(n); y += n * 23 + 4; }
     };
-    titulo("Para nosotros ya eres atleta", 70); carta(VOZ.atleta);
-    if (d.mensaje) { titulo(d.referente ? `Lo que ha visto ${d.referente.split(" ")[0]}` : "Lo que hemos visto en ti", 70); carta(d.mensaje); }
+    titulo(VOZ.atletas, 70); carta(VOZ.atleta);
+    if (d.mensaje) { titulo(d.referente ? `${d.referente.split(" ")[0]} te lo explica` : "Te lo explicamos", 70); carta(d.mensaje); }
 
     // Cuerpo con las zonas
     const zonas = [...d.zonas].sort((a, b) => b.n - a.n);
     if (zonas.length) {
       const w1 = 190, x2 = M + w1 + 28, w2 = A - w1 - 28;
       const filas = zonas.map((z) => { const ls = partir(z.nombre, "m", 13.5, w2 - 34); return { z, ls, h: ls.length * 17 + 40 }; });
-      const suma = filas.reduce((s, f) => s + f.h, 0), h = Math.max(298, suma);
-      titulo("Donde ponemos el foco", h, VOZ.foco);
-      c += luz("panel", M, y, w1, h, 30) + cuerpo(M + w1 / 2 - 66, y + (h - 278) / 2, zonas, 1.1) + texto(M + w1 / 2, y + h - 13, "Visto de espaldas", "r", 10, "#DCEBE3", "middle");
+      const suma = filas.reduce((s, f) => s + f.h, 0), hueco = TOPE - y - 71;
+      // La figura se encoge un poco si así cabe en lo que queda de página.
+      const h = Math.max(suma, hueco >= 235 ? Math.min(298, hueco) : 298), k = Math.min(1.1, (h - 34) / 240);
+      titulo("Cómo te mueves hoy", h, VOZ.hoy);
+      c += luz("panel", M, y, w1, h, 30) + cuerpo(M + w1 / 2 - 60 * k, y + (h - 14 - 240 * k) / 2, zonas, k) + texto(M + w1 / 2, y + h - 13, "Visto de espaldas", "r", 10, "#DCEBE3", "middle");
       let yy = y + (h - suma) / 2 + 4;
       filas.forEach(({ z, ls, h: hf }, i) => {
         c += punto(x2 + 9, yy + 9.5, 9.5, C.ambar) + texto(x2 + 9, yy + 13.4, String(i + 1), "b", 11, C.tinta, "middle") + parrafo(x2 + 30, yy + 14, ls, "m", 13.5, C.tinta, 17);
@@ -153,7 +158,7 @@
     const ojo = d.movimientos.filter((m) => !m.bien), bien = d.movimientos.filter((m) => m.bien);
     if (ojo.length) {
       const fichas = ojo.map((m) => { const tit = partir(m.nombre, "s", 14.5, A - 128), cosas = m.cosas.concat(m.molesta ? ["Notaste molestias"] : []).map((t) => partir(t, "r", 12.5, A - 128)); const dentro = tit.length * 18 + cosas.reduce((s, l) => s + l.length * 16 + 3, 0); return { m, tit, cosas, dentro, h: Math.max(96, 36 + dentro) }; });
-      titulo("Los detalles, movimiento a movimiento", fichas[0].h);
+      titulo("Movimiento a movimiento", fichas[0].h, VOZ.detalle);
       fichas.forEach(({ m, tit, cosas, h, dentro }) => {
         cabe(h); const y0 = y + (h - dentro) / 2;
         c += caja(M, y, A, h, 26, C.blanco) + luz("panel", M + 12, y + 12, 72, 72, 18) + figura(m.id, M + 21, y + 21, 54, C.blanco, "#A9CFC1") + parrafo(M + 104, y0 + 14, tit, "s", 14.5, C.tinta, 18);
@@ -177,7 +182,7 @@
 
     // Plan, sobre el verde de la portada
     const plan = (d.trabajo.length ? d.trabajo : [d.borrador ? "Lo decidimos contigo cuando terminemos de revisar la valoración." : "Lo concretamos contigo."]).map((t) => { const ls = partir(t, "m", 16, A - 60); return { ls, h: ls.length * 21 + 20 }; });
-    titulo("Lo que vamos a construir", junta(16, plan), d.trabajo.length ? VOZ.plan : "");
+    titulo("Tus líneas de trabajo", junta(16, plan), d.trabajo.length ? VOZ.plan : "");
     while (plan.length) {
       cabe(16 + plan[0].h);
       let n = 1, h = 16 + plan[0].h; while (n < plan.length && y + h + plan[n].h <= TOPE) h += plan[n++].h;
@@ -191,7 +196,7 @@
     if (d.edw.length) {
       const dias = ["L", "M", "X", "J", "V", "S", "D"], paso = 27, x1 = W - M - 28 - 6 * paso;
       const fil = d.edw.map((t) => { const ls = partir(t, "m", 13.5, x1 - M - 52); return { ls, h: ls.length * 17 + 21 }; });
-      titulo("Every Day Work", junta(50, fil), VOZ.edw);
+      titulo("Tu Everyday Work", junta(50, fil), VOZ.edw);
       while (fil.length) {
         cabe(50 + fil[0].h);
         let n = 1, h = 50 + fil[0].h; while (n < fil.length && y + h + fil[n].h <= TOPE) h += fil[n++].h;
@@ -204,11 +209,8 @@
     }
 
     // Cierre: la próxima cita. Nunca sola en una página, que la fecha ya sale en la portada.
-    const fin = partir((d.proxima ? "Ese día volvemos a valorarte, vemos qué ha cambiado y ajustamos el plan para la siguiente vuelta. " : "Cada cierto tiempo volvemos a valorarte, vemos qué ha cambiado y ajustamos el plan para la siguiente vuelta. ") + (d.proxima ? VOZ.loop : VOZ.loop.replace("no esperes a ese día: escríbenos", "escríbenos")), "r", 15.5, A - 40);
-    if (y + 40 + fin.length * 23 <= TOPE) {
-      y += 13;
-      c += texto(M, y + 20, d.proxima ? `El Loop sigue el ${larga(d.proxima)}` : "El Loop sigue", "m", 25, C.tinta) + parrafo(M, y + 54, fin, "r", 15.5, C.tinta, 23);
-    }
+    const fin = partir(VOZ.loop(larga(d.proxima)), "r", 15.5, A - 40);
+    if (y + 53 + fin.length * 23 <= TOPE) { titulo("Live in Loop", fin.length * 23); c += parrafo(M, y + 14, fin, "r", 15.5, C.tinta, 23); }
     pags.push(c);
     return cerrar(pags, (d.borrador ? "Borrador, pendiente de revisar. " : "") + "Describe cómo te mueves hoy; no es un diagnóstico médico.", true);
   }

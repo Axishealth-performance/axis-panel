@@ -186,13 +186,13 @@
       const { con, sin } = movimientos(s);
       const hallazgos = con.map((x) => "- " + x.nombre + ": " + x.cosas.concat(x.molesta ? ["Notaste molestias"] : []).join(". ") + ".").concat(sin.length ? ["- Sin nada concreto que destacar en: " + sin.map((x) => x.nombre.toLowerCase()).join(", ") + "."] : []).join("\n");
       const athlete = "AXIS · " + info.nombre + " | " + p.service + " | " + info.fecha + "\n" + (info.ficticio ? "CASO DE PRUEBA · datos ficticios\n" : "") + (valid ? "" : "BORRADOR · tu entrenador todavía lo está revisando\n")
-        + "\nTU OBJETIVO, QUE AHORA TAMBIÉN ES EL NUESTRO\n" + (p.goals || "Lo concretamos contigo.")
-        + "\n\nLO QUE HEMOS VISTO EN TI\n" + (plan.cliente.trim() ? plan.cliente.trim() + (hallazgos ? "\n\n" : "") : "") + (hallazgos || (plan.cliente.trim() ? "" : "Todavía no hemos terminado de ver cómo te mueves."))
-        + bloque("DONDE PONEMOS EL FOCO", e.h.slice(0, 3).map((h) => "- " + (h.cliente || h.title)).join("\n"))
-        + "\n\nLO QUE VAMOS A CONSTRUIR\n" + (lineas(plan.movimiento) || "Lo decidimos contigo cuando terminemos de revisar la valoración.")
-        + bloque("EVERY DAY WORK", lineas(plan.edw.replace(/ \/ /g, "\n")))
-        + bloque("EL LOOP SIGUE", info.proxima ? "El " + info.proxima + (info.referente ? ", con " + info.referente : "") + "." : info.referente ? "Tu referente es " + info.referente + "." : "")
-        + "\n\nEsto describe cómo te mueves hoy: no es un diagnóstico médico ni quiere decir que tengas una lesión. Si algo te molesta, escríbenos y lo vemos.";
+        + "\nLO QUE QUIERES CONSEGUIR\n" + (p.goals || "Lo concretamos contigo.")
+        + "\n\nCÓMO TE MUEVES HOY\n" + (plan.cliente.trim() ? plan.cliente.trim() + (hallazgos ? "\n\n" : "") : "") + (hallazgos || (plan.cliente.trim() ? "" : "Todavía no hemos terminado de ver cómo te mueves."))
+        + bloque("DONDE MÁS HEMOS VISTO QUE TRABAJAR", e.h.slice(0, 3).map((h) => "- " + (h.cliente || h.title)).join("\n"))
+        + "\n\nTUS LÍNEAS DE TRABAJO\n" + (lineas(plan.movimiento) || "Lo decidimos contigo cuando terminemos de revisar la valoración.")
+        + bloque("TU EVERYDAY WORK", lineas(plan.edw.replace(/ \/ /g, "\n")))
+        + bloque("LIVE IN LOOP", info.proxima ? "Volvemos a evaluarte el " + info.proxima + (info.referente ? ", con " + info.referente : "") + "." : info.referente ? "Tu referente es " + info.referente + "." : "")
+        + "\n\nEsto describe cómo te mueves hoy: es la base de tu plan, no un examen ni un diagnóstico médico. Si algo te molesta, escríbenos y lo vemos.";
       return [assess, coach, athlete];
     }
     return { G, A, C, P, RULES, POSTURA, propuesta: !!cat.POSTURA && cat.POSTURA.estado === "propuesta", comunes, zonas, paraCliente, prueba, safetyHold, findings, engine, coreProgress, validationErrors, reports };
