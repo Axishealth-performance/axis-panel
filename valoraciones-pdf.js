@@ -109,12 +109,14 @@
     const nueva = () => { pags.push(c); abrir(); };
     const cabe = (h) => { if (y + h > TOPE && y > 46) nueva(); };
     const titulo = (t, sigue, nota) => { const alto = nota ? 58 : 40; if (y > 46) y += 13; cabe(alto + (sigue || 0)); c += texto(M, y + 20, t, "m", 25, C.tinta) + (nota ? texto(M, y + 40, nota, "r", 12.5, C.gris) : ""); y += alto; };
+    // Una lista que cabe entera en una página no se parte: pasa completa a la siguiente.
+    const junta = (base, fs) => { const h = base + fs.reduce((s, f) => s + f.h, 0); return h <= TOPE - 46 - 58 ? h : base + fs[0].h; };
     abrir();
 
     // Mensaje del entrenador, sin caja: es una carta
     if (d.mensaje) {
       let ls = partir(d.mensaje, "r", 15.5, A - 40);
-      titulo(d.referente ? `${d.referente} te cuenta` : "Lo que te queremos contar", 70);
+      titulo(d.referente ? `${d.referente.split(" ")[0]} te cuenta` : "Lo que te queremos contar", 70);
       while (ls.length) { cabe(Math.min(ls.length, 3) * 23); const n = Math.max(1, Math.min(ls.length, Math.floor((TOPE - y) / 23))); c += parrafo(M, y + 14, ls.slice(0, n), "r", 15.5, C.tinta, 23); ls = ls.slice(n); y += n * 23 + 4; }
     }
 
@@ -164,7 +166,7 @@
 
     // Plan, sobre el verde de la portada
     const plan = (d.trabajo.length ? d.trabajo : [d.borrador ? "Lo decidimos contigo cuando terminemos de revisar la valoración." : "Lo concretamos contigo."]).map((t) => { const ls = partir(t, "m", 16, A - 60); return { ls, h: ls.length * 21 + 20 }; });
-    titulo("Por dónde vamos a tirar", 16 + plan[0].h);
+    titulo("Por dónde vamos a tirar", junta(16, plan));
     while (plan.length) {
       cabe(16 + plan[0].h);
       let n = 1, h = 16 + plan[0].h; while (n < plan.length && y + h + plan[n].h <= TOPE) h += plan[n++].h;
@@ -178,7 +180,7 @@
     if (d.edw.length) {
       const dias = ["L", "M", "X", "J", "V", "S", "D"], paso = 27, x1 = W - M - 28 - 6 * paso;
       const fil = d.edw.map((t) => { const ls = partir(t, "m", 13.5, x1 - M - 52); return { ls, h: ls.length * 17 + 21 }; });
-      titulo("Tu trabajo del día a día", 50 + fil[0].h, "Marca los días que lo hagas.");
+      titulo("Tu trabajo del día a día", junta(50, fil), "Marca los días que lo hagas.");
       while (fil.length) {
         cabe(50 + fil[0].h);
         let n = 1, h = 50 + fil[0].h; while (n < fil.length && y + h + fil[n].h <= TOPE) h += fil[n++].h;
