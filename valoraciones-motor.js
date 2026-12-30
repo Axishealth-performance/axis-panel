@@ -108,15 +108,22 @@
     }
 
     const lado = (x) => x === "Bilateral" || x === "Central" || x === "Indeterminada" ? "" : " " + x.toLowerCase();
+    // El lado va dentro de la frase («la rodilla derecha…»), no colgado al final. Las reglas están en el catálogo: unas para el
+    // lado del hallazgo y otras para el lado con el que se hizo la prueba. Un catálogo antiguo sin reglas lo pone entre paréntesis.
+    const LADOS = PALABRAS.lados || {};
+    const conLado = (frase, reglas, l, si) => {
+      const r = (reglas || []).find(([m]) => new RegExp(m).test(frase));
+      return r ? frase.replace(new RegExp(r[0]), r[1].replace("{o}", l === "Derecha" ? "derecho" : "izquierdo").replace("{a}", l.toLowerCase())) : frase + si;
+    };
     // Lo registrado en cada movimiento, dicho para el cliente.
     function movimientos(s) {
       const hechos = allRecords(s).filter(({ g, r }) => isValid(r, g)), h = engine(s).h;
       const lista = G.map((g) => {
         const suyos = hechos.filter((x) => x.g === g);
         const cosas = suyos.flatMap(({ side, r }) => {
-          const cual = g.side ? " (" + g.side.toLowerCase() + lado(side) + ")" : "";
-          return campos(g, r).map(([k, v]) => (FRASES.find(([m]) => m.test(k + ": " + v)) || [])[1]).filter(Boolean).map((f) => f + cual)
-            .concat(r.checks.filter(completo).map((c) => (PALABRAS.checks[c.behavior] || c.behavior) + (lado(c.side) ? " (lado " + (c.side === "Derecha" ? "derecho" : "izquierdo") + ")" : cual)));
+          const alHacerla = (f) => g.side && lado(side) ? conLado(f, (LADOS.prueba || {})[g.side], side, " (" + g.side.toLowerCase() + lado(side) + ")") : f;
+          return campos(g, r).map(([k, v]) => (FRASES.find(([m]) => m.test(k + ": " + v)) || [])[1]).filter(Boolean).map(alHacerla)
+            .concat(r.checks.filter(completo).map((c) => { const f = PALABRAS.checks[c.behavior] || c.behavior; return lado(c.side) ? conLado(f, LADOS.hallazgo, c.side, " (lado " + (c.side === "Derecha" ? "derecho" : "izquierdo") + ")") : alHacerla(f); }));
         });
         // Si algo ha dado una hipótesis pero no tiene frase propia, al menos se dice en qué nos fijamos.
         if (suyos.length && !cosas.length) h.filter((x) => x.ids.includes(g.id)).forEach((x) => { const n = x.cliente || x.title; cosas.push("Nos fijamos en " + n[0].toLowerCase() + n.slice(1)); });

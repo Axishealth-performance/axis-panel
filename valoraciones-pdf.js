@@ -148,13 +148,13 @@
     carta(VOZ.atletas, VOZ.atleta);
     if (d.mensaje) carta(d.referente ? `${d.referente.split(" ")[0]} te lo explica` : "Te lo explicamos", d.mensaje);
 
-    // Movimientos: una sola ficha con una fila por movimiento. A la derecha del todo, el lado del cuerpo.
+    // Movimientos: una sola ficha con una fila por movimiento.
     const ojo = d.movimientos.filter((m) => !m.bien), bien = d.movimientos.filter((m) => m.bien);
     if (ojo.length) {
       const filas = ojo.map((m) => {
         const nom = parejo(m.nombre, "s", 12, X2 - M - 82);
-        const cosas = m.cosas.concat(m.molesta ? ["Notaste molestias"] : []).map((t) => { const [, que, lado] = t.match(/^(.*) \(([^()]*)\)$/) || [0, t, ""]; return { lado, ls: partir(que, "r", 11, A2 - 18 - (lado ? ancho(lado, "r", 10) + 10 : 0)) }; });
-        const hc = cosas.reduce((s, x) => s + x.ls.length * 14 + 4, -4); return { m, nom, cosas, hc, h: Math.max(62, hc + 30) };
+        const cosas = m.cosas.concat(m.molesta ? ["Notaste molestias"] : []).map((t) => parejo(t, "r", 11, A2 - 18));
+        const hc = cosas.reduce((s, x) => s + x.length * 14 + 4, -4); return { m, nom, cosas, hc, h: Math.max(62, hc + 30) };
       });
       titulo("Cómo te mueves hoy", junta(0, filas), VOZ.hoy);
       while (filas.length) {
@@ -165,7 +165,7 @@
           if (i) c += `<path d="M${M + 66} ${n1(y)} H${W - M - 18}" stroke="${C.linea}" stroke-width="0.8"/>`;
           const yi = y + (hf - 38) / 2; c += luz("panel", M + 14, yi, 38, 38, 12) + figura(m.id, M + 19, yi + 5, 28, C.blanco, "#A9CFC1") + parrafo(M + 66, y + hf / 2 - (nom.length - 1) * 7.5 + 4.2, nom, "s", 12, C.tinta, 15);
           let yy = y + (hf - hc) / 2 + 10.5;
-          cosas.forEach((x) => { c += parrafo(X2, yy, x.ls, "r", 11, C.tinta, 14) + (x.lado ? texto(W - M - 18, yy, x.lado, "r", 10, C.gris, "end") : ""); yy += x.ls.length * 14 + 4; });
+          cosas.forEach((x) => { c += parrafo(X2, yy, x, "r", 11, C.tinta, 14); yy += x.length * 14 + 4; });
           y += hf;
         });
       }
