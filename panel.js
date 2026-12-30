@@ -2158,28 +2158,35 @@ function emparejarFacturas(facturas, cobros, aMano, sinCobrar = {}) {
   const antes = (f) => new Date(new Date(f.fecha).getTime() - 7 * 864e5).toISOString().slice(0, 10);
   // …y solo con ventas que ya existían al emitirla (fecha de emisión del pago hasta 7 días después), para no quedarse con ventas nuevas del mismo cliente.
   const tras = (f) => new Date(new Date(f.fecha).getTime() + 7 * 864e5).toISOString().slice(0, 10);
+  // Una factura es antes que nada de una venta que ya existía al hacerla (0), o de los días siguientes (1).
+  // Las ventas posteriores (2) solo se miran si no hay otra: así un pago nuevo igual no le quita su cobro.
+  const orden = (p, f) => { const v = p.em || p.d; return v <= f.fecha ? 0 : v <= tras(f) ? 1 : 2; };
   const candidatos = (f, plazo) => cobros
     .filter((p) => !porCobro.has(p.id) && !(sinCobrar[f.id] && (p.d < antes(f) || (p.em || p.d) > tras(f))) && (aMano[f.id] ? normName(p.cl) === normName(aMano[f.id]) || mismoCliente(aMano[f.id], p.cl) : mismoCliente(f.cliente, p.cl) && dias(p, f) <= plazo))
-    .sort((a, b) => dias(a, f) - dias(b, f));
+    .sort((a, b) => orden(a, f) - orden(b, f) || dias(a, f) - dias(b, f));
   const casar = (f, lista) => { for (const p of lista) porCobro.set(p.id, f); hechas.add(f.id); };
   const plazo = (f) => aMano[f.id] ? Infinity : 90;
-  // 1) Un cobro del mismo importe.
-  for (const f of facturas) {
-    const p = candidatos(f, plazo(f)).find((x) => cent(x.amt) === f.total_cents);
-    if (p) casar(f, [p]);
-  }
-  // 2) Varios cobros que sumen justo la factura.
-  for (const f of facturas) {
-    if (hechas.has(f.id)) continue;
-    const c = candidatos(f, plazo(f)).slice(0, 14);
-    let mejor = null;
-    const buscar = (i, resto, elegidos) => {
-      if (mejor) return;
-      if (resto === 0) { mejor = elegidos; return; }
-      for (let j = i; j < c.length && elegidos.length < 6; j++) if (cent(c[j].amt) <= resto) buscar(j + 1, resto - cent(c[j].amt), [...elegidos, c[j]]);
-    };
-    buscar(0, f.total_cents, []);
-    if (mejor) casar(f, mejor);
+  for (const previas of [true, false]) {
+    const vale = (f) => candidatos(f, plazo(f)).filter((p) => !previas || orden(p, f) < 2);
+    // 1) Un cobro del mismo importe.
+    for (const f of facturas) {
+      if (hechas.has(f.id)) continue;
+      const p = vale(f).find((x) => cent(x.amt) === f.total_cents);
+      if (p) casar(f, [p]);
+    }
+    // 2) Varios cobros que sumen justo la factura.
+    for (const f of facturas) {
+      if (hechas.has(f.id)) continue;
+      const c = vale(f).slice(0, 14);
+      let mejor = null;
+      const buscar = (i, resto, elegidos) => {
+        if (mejor) return;
+        if (resto === 0) { mejor = elegidos; return; }
+        for (let j = i; j < c.length && elegidos.length < 6; j++) if (cent(c[j].amt) <= resto) buscar(j + 1, resto - cent(c[j].amt), [...elegidos, c[j]]);
+      };
+      buscar(0, f.total_cents, []);
+      if (mejor) casar(f, mejor);
+    }
   }
   // 3) Las puestas a mano cubren los cobros enteros de ese cliente que quepan. Las marcadas «sin cobrar»
   //    también se van cubriendo con los pagos que lleguen después de emitirlas (cobro en varias veces):
@@ -2188,7 +2195,7 @@ function emparejarFacturas(facturas, cobros, aMano, sinCobrar = {}) {
     if (hechas.has(f.id)) continue;
     let resto = f.total_cents;
     const caben = [];
-    if (aMano[f.id] || sinCobrar[f.id]) for (const p of candidatos(f, Infinity)) if (cent(p.amt) <= resto) { caben.push(p); resto -= cent(p.amt); }
+    if (aMano[f.id] || sinCobrar[f.id]) for (const p of candidatos(f, Infinity)) if (orden(p, f) < 2 && cent(p.amt) <= resto) { caben.push(p); resto -= cent(p.amt); }
     if (sinCobrar[f.id]) {
       for (const p of caben) porCobro.set(p.id, f);
       if (resto === 0) hechas.add(f.id);
@@ -2350,6 +2357,106 @@ function ResumenTab({ payments, caja, irA }) {
           h("td", { style: { ...td, textAlign: "left", whiteSpace: "normal", color: C_MUTED, fontSize: 13 } }, donde)))))));
 }
 
+// Solo cuenta lo cobrado en AimHarder: sin efectivo, sin pagos externos y sin cobros solo de la Caja.
+const cobroGestoria = (p) => !p.ext && !p.soloCaja && p.met !== "efectivo";
+// Lo que se le pasa a la gestoría en un periodo (un mes «2026-12» o un año «2026»):
+//  · con factura: TODAS las facturas emitidas, cobradas o no (así las declara la gestoría);
+//  · sin factura: lo cobrado que no pertenece a ninguna factura, con su IVA según el servicio.
+function baseGestoria(prefijo, { facturas, cobros, pareja, areaDe }) {
+  const c = { lista: facturas.filter((f) => f.fecha.startsWith(prefijo)), sueltos: [], base: 0, iva: 0, total: 0, sinCon: 0, sinSin: 0 };
+  for (const f of c.lista) { c.base += f.base_cents / 100; c.iva += f.iva_cents / 100; c.total += f.total_cents / 100; }
+  for (const p of cobros) {
+    if (!p.d.startsWith(prefijo) || pareja.porCobro.has(p.id) || !cobroGestoria(p)) continue;
+    const rate = ivaDeCobro(p, areaDe);
+    c.sueltos.push({ p, rate });
+    if (rate > 0) c.sinCon += p.amt; else c.sinSin += p.amt;
+  }
+  c.sinTotal = c.sinCon + c.sinSin;
+  c.sinIva = c.sinCon - c.sinCon / 1.21;
+  return c;
+}
+// Foto de un mes al marcarlo como enviado: cifras (en céntimos) y qué facturas y cobros las forman.
+const cent100 = (v) => Math.round(v * 100);
+function fotoGestoria(c, cuando) {
+  return {
+    fecha: cuando, con: cent100(c.total), sin: cent100(c.sinTotal), iva: cent100(c.iva + c.sinIva),
+    f: Object.fromEntries(c.lista.map((f) => [f.id, [f.total_cents, f.iva_cents, `${f.numero || "s/n"} · ${f.cliente}`]])),
+    c: Object.fromEntries(c.sueltos.map(({ p, rate }) => [p.id, [cent100(p.amt), rate, `${p.cl} · ${p.co || p.cat || ""}`.trim()]]))
+  };
+}
+// Avisos: un mes ya enviado cuyas cifras han cambiado, o una factura que cubre una venta de un mes
+// ya terminado (que se pudo declarar sin factura). Los meses no se bloquean: solo se avisa.
+function avisosGestoria({ facturas, cobros, pareja, areaDe, enviados, hoy }) {
+  const avisos = [], mesHoy = hoy.slice(0, 7), datos = { facturas, cobros, pareja, areaDe };
+  for (const ym of Object.keys(enviados).sort()) {
+    const antes = enviados[ym], b = baseGestoria(ym, datos), ahora = fotoGestoria(b, hoy);
+    if (antes.con === ahora.con && antes.sin === ahora.sin && antes.iva === ahora.iva) continue;
+    const e = (v) => eurC(v / 100), cambios = [], porId = new Map(cobros.map((p) => [String(p.id), p]));
+    for (const id in ahora.f) {
+      const a = antes.f[id], n = ahora.f[id];
+      if (!a) cambios.push(`Factura nueva con fecha de ese mes: ${n[2]} · ${e(n[0])}`);
+      else if (a[0] !== n[0] || a[1] !== n[1]) cambios.push(`Factura modificada: ${n[2]} · antes ${e(a[0])} (IVA ${e(a[1])}), ahora ${e(n[0])} (IVA ${e(n[1])})`);
+    }
+    for (const id in antes.f) if (!ahora.f[id]) cambios.push(`Factura que ya no está en ese mes: ${antes.f[id][2]} · ${e(antes.f[id][0])}`);
+    for (const id in ahora.c) {
+      const a = antes.c[id], n = ahora.c[id];
+      if (!a) cambios.push(`Cobro nuevo sin factura: ${n[2]} · ${e(n[0])}`);
+      else if (a[0] !== n[0]) cambios.push(`Cobro con otro importe: ${n[2]} · antes ${e(a[0])}, ahora ${e(n[0])}`);
+      else if (a[1] !== n[1]) cambios.push(`Cobro con otro IVA: ${n[2]} · ${e(n[0])} · antes ${a[1] ? "21 %" : "exento"}, ahora ${n[1] ? "21 %" : "exento"}`);
+    }
+    for (const id in antes.c) {
+      if (ahora.c[id]) continue;
+      const p = porId.get(id), f = p && pareja.porCobro.get(p.id);
+      cambios.push(f ? `Se envió sin factura y ahora está en la factura ${f.numero || "s/n"} del ${fmtDMY(f.fecha)}: ${antes.c[id][2]} · ${e(antes.c[id][0])}${f.fecha.startsWith(ym) ? "" : ". Se declararía dos veces"}` : `Cobro que ya no cuenta en ese mes (borrado, cambiado de fecha o de forma de pago): ${antes.c[id][2]} · ${e(antes.c[id][0])}`);
+    }
+    avisos.push({ ym, tipo: "cambio", antes, ahora, cambios });
+  }
+  const tarde = {};
+  for (const p of cobros) {
+    const f = cobroGestoria(p) && pareja.porCobro.get(p.id), ym = p.d.slice(0, 7);
+    if (!f || enviados[ym] || ym >= mesHoy || f.fecha.slice(0, 7) <= ym) continue;
+    (tarde[ym] = tarde[ym] || []).push(`${p.cl} · ${p.co || p.cat || ""} · ${eurC(p.amt)}, cobrado el ${fmtDMY(p.d)} y facturado el ${fmtDMY(f.fecha)} (${f.numero || "s/n"})`);
+  }
+  for (const ym of Object.keys(tarde).sort()) avisos.push({ ym, tipo: "tarde", cambios: tarde[ym] });
+  return avisos;
+}
+// Lee todo lo que hace falta para los avisos; null si algo no se ha podido leer (mejor sin aviso que con uno falso).
+async function leerGestoria(sb) {
+  const [r, a] = await Promise.all([
+    sb.from("conta_facturas_emitidas").select("*").order("fecha", { ascending: true }).range(0, 4999),
+    sb.from("axis_ajustes").select("clave,valor").in("clave", ["facturas_cliente", "facturas_sin_cobrar", "facturas_sin_venta", "gestoria_enviados"])
+  ]);
+  if (r.error || a.error) return null;
+  const v = Object.fromEntries((a.data || []).map((x) => [x.clave, x.valor || {}]));
+  return { facturas: r.data || [], aMano: v.facturas_cliente || {}, sinCobrar: v.facturas_sin_cobrar || {}, sinVenta: v.facturas_sin_venta || {}, enviados: v.gestoria_enviados || {} };
+}
+// Franja roja en todo el panel mientras haya algún aviso de la gestoría sin resolver.
+function AlertaGestoria({ payments, areaDe, caja, tab, irA }) {
+  const [d, setD] = useState(null);
+  const sb = window.__cajaSb;
+  const listo = !!sb && caja.estado === "ok" && !caja.desactualizado;
+  const [vez, setVez] = useState(0);
+  useEffect(() => {
+    const otra = () => setVez((n) => n + 1);
+    window.addEventListener("axis-gestoria", otra);
+    return () => window.removeEventListener("axis-gestoria", otra);
+  }, []);
+  useEffect(() => {
+    if (!listo) return void setD(null);
+    let vivo = true;
+    leerGestoria(sb).then((x) => vivo && setD(x));
+    return () => { vivo = false; };
+  }, [listo, tab, vez, payments]);
+  const avisos = useMemo(() => {
+    const cobros = payments.filter((p) => p.st === "fin" && p.amt > 0 && p.d);
+    if (!d || !cobros.length) return [];
+    const pareja = emparejarFacturas(d.facturas.filter((f) => !d.sinVenta[f.id]), cobros, d.aMano, d.sinCobrar);
+    return avisosGestoria({ facturas: d.facturas, cobros, pareja, areaDe, enviados: d.enviados, hoy: todayISO() });
+  }, [d, payments, areaDe]);
+  if (!avisos.length || tab === "gestoria") return null;
+  const meses = [...new Set(avisos.map((a) => monthLabel(a.ym).toLowerCase()))].join(", ");
+  return React.createElement("div", { role: "alert", style: { background: "#FDE8E8", color: "#9B1C1C", padding: "10px 22px", fontSize: 13.5, fontWeight: 700, cursor: "pointer" }, onClick: () => irA("gestoria") }, `🔔 Gestoría: hay cambios en ${meses} que pueden no coincidir con lo que enviaste. Pulsa aquí para verlos.`);
+}
 function GestoriaTab({ payments, areaDe, caja, irASync }) {
   const h = React.createElement;
   const sb = window.__cajaSb;
@@ -2365,19 +2472,18 @@ function GestoriaTab({ payments, areaDe, caja, irASync }) {
   const [aMano, setAMano] = useState({});
   const [sinCobrar, setSinCobrar] = useState({});
   const [sinVenta, setSinVenta] = useState({});
-  const leerAjuste = async (clave, poner) => {
-    const r = await sb.from("axis_ajustes").select("valor").eq("clave", clave).maybeSingle();
-    if (!r.error) poner(r.data && r.data.valor || {});
-  };
+  // Meses marcados como enviados a la gestoría, con sus cifras de ese momento (null = sin leer todavía).
+  const [enviados, setEnviados] = useState(null);
   const cargar = async () => {
     if (!listo) return;
-    const r = await sb.from("conta_facturas_emitidas").select("*").order("fecha", { ascending: true }).range(0, 4999);
-    if (r.error) { setError("No se han podido leer las facturas emitidas (" + r.error.message + ")."); return; }
+    const d = await leerGestoria(sb);
+    if (!d) { setError("No se han podido leer las facturas emitidas. Prueba con «Actualizar»."); return; }
     setError("");
-    setFacturas(r.data || []);
-    leerAjuste("facturas_cliente", setAMano);
-    leerAjuste("facturas_sin_cobrar", setSinCobrar);
-    leerAjuste("facturas_sin_venta", setSinVenta);
+    setFacturas(d.facturas);
+    setAMano(d.aMano);
+    setSinCobrar(d.sinCobrar);
+    setSinVenta(d.sinVenta);
+    setEnviados(d.enviados);
   };
   useEffect(() => { if (listo) cargar(); }, [listo]);
   const guardarAjuste = async (clave, actual, poner, id, valor) => {
@@ -2392,8 +2498,8 @@ function GestoriaTab({ payments, areaDe, caja, irASync }) {
   const marcarSinCobrar = (id, si) => guardarAjuste("facturas_sin_cobrar", sinCobrar, setSinCobrar, id, si);
   const marcarSinVenta = (id, si) => guardarAjuste("facturas_sin_venta", sinVenta, setSinVenta, id, si);
 
-  // Todo lo cobrado (AimHarder, Caja y pagos externos). Para la gestoría solo cuenta lo cobrado en AimHarder, sin efectivo, sin pagos externos y sin cobros solo de la Caja.
-  const deAim = (p) => !p.ext && !p.soloCaja && p.met !== "efectivo";
+  // Todo lo cobrado (AimHarder, Caja y pagos externos). Para la gestoría solo cuenta cobroGestoria.
+  const deAim = cobroGestoria;
   const cobros = useMemo(() => payments.filter((p) => p.st === "fin" && p.amt > 0 && p.d), [payments]);
   // Qué cobros tienen factura, mirando todos (una factura puede ser de otro mes que su venta).
   const pareja = useMemo(() => emparejarFacturas(facturas.filter((f) => !sinVenta[f.id]), cobros, aMano, sinCobrar), [facturas, cobros, aMano, sinCobrar, sinVenta]);
@@ -2405,21 +2511,13 @@ function GestoriaTab({ payments, areaDe, caja, irASync }) {
     return m;
   }, [cobros, pareja]);
 
-  // Cifras de un periodo (un mes «2026-12» o un año «2026»):
-  //  · con factura: TODAS las facturas emitidas, cobradas o no (así las declara la gestoría);
-  //  · sin factura: lo cobrado que no pertenece a ninguna factura, con su IVA según el servicio.
+  // Cifras de un periodo (un mes «2026-12» o un año «2026»), a partir de baseGestoria.
   const cifras = (prefijo) => {
-    const fr = facturas.filter((f) => f.fecha.startsWith(prefijo));
-    const c = { n: fr.length, lista: fr, base: 0, iva: 0, total: 0, pend: 0, nPend: 0, suelta: 0, sinCon: 0, sinSin: 0, nSin: 0 };
+    const b = baseGestoria(prefijo, { facturas, cobros, pareja, areaDe }), fr = b.lista;
+    const c = { ...b, n: fr.length, pend: 0, nPend: 0, suelta: 0, nSin: b.sueltos.length };
     for (const f of fr) {
-      c.base += f.base_cents / 100; c.iva += f.iva_cents / 100; c.total += f.total_cents / 100;
       if (pendiente(f)) { c.pend += Math.max(0, f.total_cents / 100 - (porFactura.get(f.id) || []).reduce((a, p) => a + p.amt, 0)); c.nPend += 1; }
       if (pareja.sueltas.has(f.id) && !sinCobrar[f.id] && !sinVenta[f.id]) c.suelta += 1;
-    }
-    for (const p of cobros) {
-      if (!p.d.startsWith(prefijo) || pareja.porCobro.has(p.id) || !deAim(p)) continue;
-      c.nSin += 1;
-      if (ivaDeCobro(p, areaDe) > 0) c.sinCon += p.amt; else c.sinSin += p.amt;
     }
     c.sinConBase = c.sinCon / 1.21; c.sinConIva = c.sinCon - c.sinConBase;
     c.sinTotal = c.sinCon + c.sinSin; c.sinBase = c.sinConBase + c.sinSin; c.sinIva = c.sinConIva;
@@ -2449,6 +2547,23 @@ function GestoriaTab({ payments, areaDe, caja, irASync }) {
   const filas = MESES_C.map((nombre, i) => { const ym = `${anio}-${String(i + 1).padStart(2, "0")}`; return { ym, nombre, ...cifras(ym) }; });
   const totAnio = (k) => filas.reduce((a, f) => a + f[k], 0);
   const eur = (v) => eurC(v);
+  // Avisos y meses enviados.
+  const avisos = useMemo(() => enviados && cobros.length && listo && !caja.desactualizado ? avisosGestoria({ facturas, cobros, pareja, areaDe, enviados, hoy }) : [], [enviados, facturas, cobros, pareja, areaDe, listo, caja.desactualizado]);
+  const esAdmin = caja.rol === "admin";
+  const marcarEnviado = async (ym, si) => {
+    // Se relee antes de escribir para no pisar lo que haya marcado otra persona.
+    const l = await sb.from("axis_ajustes").select("valor").eq("clave", "gestoria_enviados").maybeSingle();
+    if (l.error) { setError("No se ha podido leer lo enviado (" + l.error.message + ")."); return; }
+    const nuevo = { ...(l.data && l.data.valor || {}) };
+    if (si) nuevo[ym] = fotoGestoria(baseGestoria(ym, { facturas, cobros, pareja, areaDe }), hoy); else delete nuevo[ym];
+    const r = await sb.from("axis_ajustes").upsert({ clave: "gestoria_enviados", valor: nuevo, updated_at: new Date().toISOString() }).select();
+    if (r.error) { setError("No se ha podido guardar (" + r.error.message + "). Solo un administrador puede marcar un mes como enviado."); return; }
+    setError("");
+    setEnviados(nuevo);
+    window.dispatchEvent(new Event("axis-gestoria"));
+  };
+  const terminado = vista === "mes" && mesSel < hoy.slice(0, 7);
+  const envio = enviados && vista === "mes" ? enviados[mesSel] : null;
   const clientes = [...new Set(payments.filter((p) => p.cl).map((p) => p.cl))].sort((a, b) => a.localeCompare(b, "es"));
   const porRevisar = facturas.filter((f) => f.fecha.startsWith(anio) && (pareja.sueltas.has(f.id) || aMano[f.id] || sinCobrar[f.id] || sinVenta[f.id]));
   const sueltasAnio = porRevisar.filter((f) => pareja.sueltas.has(f.id) && !sinCobrar[f.id] && !sinVenta[f.id]);
@@ -2514,10 +2629,22 @@ function GestoriaTab({ payments, areaDe, caja, irASync }) {
     !listo && h("div", { className: "ct-aviso" }, "Para ver las facturas emitidas, entra con tu usuario en la pestaña «Caja». Mientras tanto solo se ve lo cobrado sin factura."),
     error && h("div", { className: "ct-aviso", style: { color: C_BAD } }, error),
 
+    avisos.map((a) => h("section", { key: a.ym + a.tipo, role: "alert", className: "ct-card", style: { border: "2px solid #E5484D", background: "#FFF5F5" } },
+      h("h2", { className: "axis-display", style: { margin: 0, color: "#9B1C1C" } }, `🔔 ${monthLabel(a.ym)}: ` + (a.tipo === "cambio" ? "las cifras han cambiado desde que las enviaste" : "una venta de ese mes se ha facturado después")),
+      a.tipo === "cambio" ? h("table", { className: "ct-table", style: { borderCollapse: "collapse", width: "100%", maxWidth: 620, margin: "10px 0" } },
+        h("thead", null, h("tr", null, ["", `Enviado (${fmtDMY(a.antes.fecha)})`, "Ahora", "Diferencia"].map((t) => h("th", { key: t, style: th }, t)))),
+        h("tbody", null, [["Con factura", "con"], ["Sin factura", "sin"], ["IVA", "iva"]].map(([t, k]) => h("tr", { key: k }, h("td", { style: { ...td, textAlign: "left", fontWeight: 700 } }, t), h("td", { style: td }, eur(a.antes[k] / 100)), h("td", { style: td }, eur(a.ahora[k] / 100)), h("td", { style: { ...td, fontWeight: 800, color: a.ahora[k] === a.antes[k] ? C_MUTED : C_BAD } }, (a.ahora[k] > a.antes[k] ? "+" : "") + eur((a.ahora[k] - a.antes[k]) / 100)))))) :
+        h("p", { className: "ct-note" }, "Si ya enviaste ese mes con la venta como «sin factura», avisa a la gestoría: se declararía dos veces."),
+      h("ul", { style: { margin: "6px 0 12px", paddingLeft: 20, fontSize: 13.5, lineHeight: 1.6 } }, a.cambios.map((t, i) => h("li", { key: i }, t))),
+      esAdmin && h("button", { className: "axis-btn ghost", onClick: () => marcarEnviado(a.ym, true) }, a.tipo === "cambio" ? "Gestoría avisada: guardar las cifras nuevas" : "Revisado: guardar las cifras de ahora como enviadas"))),
+
     h("section", { className: "ct-card" },
       h("div", { className: "ct-h" },
         h("h2", { className: "axis-display" }, `Para la gestoría · ${periodo}`),
         h("button", { className: "axis-btn ghost", style: { marginLeft: "auto" }, onClick: () => copiar("mes", resumenTexto()) }, copiado === "mes" ? "✓ Copiado" : "Copiar resumen")),
+      terminado && enviados && h("p", { className: "ct-note", style: { margin: "0 0 14px", display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" } },
+        envio ? h("b", { style: { color: C_GOOD } }, `✓ Enviado a la gestoría (guardado el ${fmtDMY(envio.fecha)}). Si algo cambia, el panel avisa.`) : h("span", null, "Cuando envíes estas cifras, márcalo: si después cambia algo de este mes, el panel te avisa."),
+        esAdmin && h("button", { className: "axis-btn ghost", onClick: () => marcarEnviado(mesSel, !envio) }, envio ? "Quitar la marca" : "Marcar como enviado")),
       P.suelta > 0 && h("div", { className: "ct-aviso" }, `Hay ${P.suelta} ${P.suelta === 1 ? "factura que no se ha podido emparejar" : "facturas que no se han podido emparejar"} con sus cobros. Si ya estaban cobradas, esas ventas salen también como «sin factura» y se contarían dos veces. Revísalas en «Facturas por revisar».`),
       h("div", { className: "ct-kpis" },
         kpi("Total hecho", eur(P.hechoTotal), [lin("b", "Base imponible", P.hechoBase), lin("i", "IVA", P.hechoIva)], "#12211B"),
@@ -4147,7 +4274,7 @@ function AxisPanel() {
     var _a;
     return ((_a = coachOf(s)) == null ? void 0 : _a.name) || s.coachRaw || "\xBFCoach?";
   };
-  return /* @__PURE__ */ React.createElement("div", { className: "axis-root" }, /* @__PURE__ */ React.createElement("style", null, css), (autoSyncState.status === "error" || syncedAtMs && Date.now() - syncedAtMs > 864e5) && tab !== "sesiones" && /* @__PURE__ */ React.createElement("div", { role: "status", style: { background: "#FEF3E7", color: "#7A4A0B", padding: "8px 22px", fontSize: 13, fontWeight: 600, cursor: "pointer" }, onClick: () => setTab("sesiones") }, autoSyncState.status === "error" ? "\u26A0\uFE0F Hay un problema con la sincronizaci\xF3n de AimHarder: las cifras pueden no estar al d\xEDa. Pulsa aqu\xED para verlo." : `\u26A0\uFE0F Los datos de AimHarder son de hace ${Math.floor((Date.now() - syncedAtMs) / 864e5)} d\xEDa(s). Pulsa aqu\xED y dale a \xABSincronizar ahora\xBB.`), React.createElement("aside", { className: "axis-side" },
+  return /* @__PURE__ */ React.createElement("div", { className: "axis-root" }, /* @__PURE__ */ React.createElement("style", null, css), (autoSyncState.status === "error" || syncedAtMs && Date.now() - syncedAtMs > 864e5) && tab !== "sesiones" && /* @__PURE__ */ React.createElement("div", { role: "status", style: { background: "#FEF3E7", color: "#7A4A0B", padding: "8px 22px", fontSize: 13, fontWeight: 600, cursor: "pointer" }, onClick: () => setTab("sesiones") }, autoSyncState.status === "error" ? "\u26A0\uFE0F Hay un problema con la sincronizaci\xF3n de AimHarder: las cifras pueden no estar al d\xEDa. Pulsa aqu\xED para verlo." : `\u26A0\uFE0F Los datos de AimHarder son de hace ${Math.floor((Date.now() - syncedAtMs) / 864e5)} d\xEDa(s). Pulsa aqu\xED y dale a \xABSincronizar ahora\xBB.`), React.createElement(AlertaGestoria, { payments, areaDe, caja, tab, irA: setTab }), React.createElement("aside", { className: "axis-side" },
     React.createElement("div", { className: "axis-brand" },
       React.createElement("img", { className: "axis-logo", src: "img/axis-logo-blanco.png", alt: "Axis Health & Performance", width: 480, height: 142 }),
       React.createElement("button", {
