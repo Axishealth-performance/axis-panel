@@ -1157,10 +1157,12 @@ const PAGO_COACH = {
   marc: { pct: PCT_100, irpf: 0.15, factura21: ["Fisioterapia", "Valoración inicial"], notas: ["The Axis Club no suma en su pago.", "Fisioterapia y valoración inicial: facturan a Axis con IVA del 21 % incluido en el valor de la sesión. La fisio de un bono de Erik se factura como entrenamiento personal."] },
   erik: { pct: PCT_100, irpf: 0.15, sinIva: true, notas: ["The Axis Club no suma en su pago.", "Erik no factura IVA: cada sesión cuenta por el importe completo que pagó el cliente (IVA incluido), y la retención del IRPF se aplica sobre ese total."] },
   marti: {
+    irpf: 0.15, irpfDesde: "2026-12",
     pct: { "Nutrición": 0.7, "Fisioterapia": 0.7 },
     notas: ["Pack trimestral de nutrición = 4 sesiones: valoración inicial, entrega del pack nutricional y 2 seguimientos (precio del pack ÷ 4 por sesión).", "Martí es el único nutricionista: los packs de nutrición solo cubren sus sesiones de nutrición."]
   },
   sergio: {
+    irpf: 0.15, irpfDesde: "2026-12",
     pct: { "Entrenamiento personal": 0.6, "Fisioterapia": 0.6, "Performance Group": 0.6, "Valoración inicial": 0.6 },
     factura21: ["Fisioterapia", "Valoración inicial"],
     notas: ["Fisioterapia y valoración inicial: facturan a Axis con IVA del 21 % incluido en el valor de la sesión. La fisio de un bono de Erik se factura como entrenamiento personal."],
@@ -1183,6 +1185,7 @@ function leyendaPago(cfg) {
   });
   if (cfg.valoracionCompartida != null) l.push(`Valoración inicial con otro entrenador a la vez (otra valoración en AimHarder que coincide en horario): ${pctTxt(cfg.valoracionCompartida)}.`);
   if (cfg.axisClub) l.push(`The Axis Club, por sesión según asistentes: ${cfg.axisClub.map((t) => `${t.label} → ${t.eur} €`).join(" · ")}.`);
+  if (cfg.irpfDesde) l.push(`Desde ${cfg.irpfDesde.slice(5)}/${cfg.irpfDesde.slice(0, 4)}: retención de IRPF del ${pctTxt(cfg.irpf)} sobre la base (sin IVA) de lo que va por banco.`);
   return [...l, ...cfg.notas || []];
 }
 const LEYENDA_COMUN = [
@@ -1212,7 +1215,12 @@ function pagoCoach(k, ledger, sessions, coaches, prefix, hoy, nowMin) {
   const efectivoIva = { mes: 0, atras: 0 };
   // Para la factura del entrenador: base por tipo de IVA, separando efectivo y banco.
   const factura = { efectivo: {}, banco: {} };
-  const aFactura = (canal, iva, base) => { factura[canal][iva] = (factura[canal][iva] || 0) + base; };
+  // Base sobre la que se retiene IRPF: lo que va por banco desde el mes en que se aplica.
+  let baseIrpf = 0;
+  const aFactura = (canal, iva, base, mesPago) => {
+    factura[canal][iva] = (factura[canal][iva] || 0) + base;
+    if (canal === "banco" && (!cfg.irpfDesde || mesPago >= cfg.irpfDesde)) baseIrpf += base;
+  };
   const porId = new Map(sessions.map((s) => [s.id, s]));
   const compartida = (sid) => {
     const v = porId.get(sid);
@@ -1262,7 +1270,7 @@ function pagoCoach(k, ledger, sessions, coaches, prefix, hoy, nowMin) {
     l.pagoIva += pagoIva;
     // Lo que el cliente pagó en efectivo se le paga al entrenador en efectivo.
     if (fila.met === "efectivo") { efectivo[g] += pago; efectivoIva[g] += pagoIva; }
-    aFactura(fila.met === "efectivo" ? "efectivo" : "banco", iva, pago);
+    aFactura(fila.met === "efectivo" ? "efectivo" : "banco", iva, pago, mesPago);
     detalle.push({ ...fila, atras: g === "atras" });
   }
   for (const s of sessions) {
@@ -1274,7 +1282,7 @@ function pagoCoach(k, ledger, sessions, coaches, prefix, hoy, nowMin) {
     l.n += 1;
     l.pago += tramo.eur;
     l.pagoIva += tramo.eur * 1.21;
-    aFactura("banco", 0.21, tramo.eur);
+    aFactura("banco", 0.21, tramo.eur, s.date.slice(0, 7));
     detalle.push({ date: s.date, start: s.start, tipo: "The Axis Club", quien: `${n} ${n === 1 ? "persona" : "personas"}`, origen: "Tarifa fija", base: null, pago: tramo.eur, cobro: null, sinBono: false, atras: false, club: true });
   }
   const orden = ["Entrenamiento personal", "Fisioterapia", "Nutrición", "Performance Group", "val|solo", "val|otro", "val|dual", ...(cfg.axisClub || []).map((t) => "club|" + t.label)];
@@ -1286,8 +1294,8 @@ function pagoCoach(k, ledger, sessions, coaches, prefix, hoy, nowMin) {
   const efectivoTotal = efectivoIva.mes + efectivoIva.atras;
   const conIvaB = factura.banco[0.21] || 0, exentoB = factura.banco[0] || 0;
   const bancoFactura = conIvaB * 1.21 + exentoB;
-  // Quien factura sin IVA (cfg.sinIva) pone un único importe y la retención va sobre todo él.
-  const bancoIrpf = (cfg.sinIva ? bancoFactura : conIvaB + exentoB) * (cfg.irpf || 0);
+  // La retención va sobre la base sin IVA; quien factura sin IVA (cfg.sinIva) la tiene sobre todo el importe.
+  const bancoIrpf = baseIrpf * (cfg.irpf || 0);
   const bancoNeto = bancoFactura - bancoIrpf;
   return {
     bancoFactura, bancoIrpf, bancoNeto,
