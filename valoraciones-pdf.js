@@ -82,7 +82,7 @@
     const nueva = () => { if (c) pags.push(c); c = caja(0, 0, W, H, 0, C.fondo); y = 34; if (pags.length) { c += texto(M, y + 6, "Tu valoración", "s", 10, C.gris) + texto(W - M, y + 6, d.nombre, "s", 10, C.gris, "end"); y += 26; } };
     const cabe = (h) => { if (y + h > H - PIE) nueva(); };
     const titulo = (t, sigue) => { cabe(26 + (sigue || 0)); y += 8; c += texto(M, y + 14, t, "c", 19, C.tinta); y += 26; };
-    // Camino hasta la revisión: en la primera página si cabe; si no, al final.
+    // Camino hasta la revisión: en la primera página si cabe; si no, al final. Nunca sola en una página: la fecha ya sale arriba.
     let puesto = false;
     const camino = () => {
       if (!d.proxima || puesto) return;
@@ -117,7 +117,7 @@
     const cifras = [];
     if (nBien) cifras.push([C.claro, String(nBien), nBien === 1 ? "movimiento sin nada concreto que destacar" : "movimientos sin nada concreto que destacar"]);
     if (nOjo) cifras.push([C.ambar, String(nOjo), nOjo === 1 ? "movimiento en el que nos fijamos" : "movimientos en los que nos fijamos"]);
-    if (d.proxima) cifras.push([C.verde, d.proxima.slice(0, 5), "próxima revisión" + (d.referente ? ` con ${d.referente}` : "")]);
+    if (d.proxima) cifras.push([C.verde, d.proxima, "próxima revisión" + (d.referente ? ` con ${d.referente}` : "")]);
     else if (d.referente) cifras.push([C.verde, d.referente, "tu profesional de referencia"]);
     if (cifras.length) {
       const w = (A - 10 * (cifras.length - 1)) / cifras.length;
@@ -186,7 +186,7 @@
       }
     }
 
-    camino();
+    if (y + 78 <= H - PIE) camino();
     pags.push(c);
     return cerrar(pags, "Describe cómo te mueves hoy; no es un diagnóstico médico. Si algo te molesta, cuéntanoslo y lo miramos.");
   }
