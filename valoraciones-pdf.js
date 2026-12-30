@@ -84,20 +84,30 @@
   const larga = (f) => { const p = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(f || ""); return p && MESES[p[2] - 1] ? `${+p[1]} de ${MESES[p[2] - 1]} de ${p[3]}` : f || ""; };
   const veces = (n) => (n === 1 ? "Lo vimos una vez" : `Lo vimos ${n} veces`);
 
+  // Textos fijos, con la voz de AXIS (guía de tono y web). La frase de marca y Live in Loop salen una vez cada una, donde pesan.
+  const VOZ = {
+    marca: "No entrenamos personas, construimos atletas.",
+    atleta: "No hace falta competir. Ser atleta es cuidarte, entrenar porque forma parte de tu vida e ir construyendo hábitos. Por eso te valoramos con el mismo rigor que a un deportista: primero vemos cómo te mueves y, desde ahí, decidimos contigo qué toca.",
+    foco: "Lo que ha salido mientras te movías. Sobre esto construimos.",
+    base: "En estos movimientos no hemos visto nada concreto que ajustar.",
+    plan: "Lo iremos ajustando según respondas en cada sesión.",
+    edw: "Lo que haces cada día es lo que crea el hábito. Márcalo cuando lo tengas.",
+    loop: "Eso es Live in Loop. Y si algo te molesta o te surge una duda, no esperes a ese día: escríbenos y lo vemos."
+  };
   function portada(d) {
-    const pila = d.nombre.trim().split(/\s+/)[0] || "", fin = "así te mueves hoy";
+    const pila = d.nombre.trim().split(/\s+/)[0] || "", fin = "estás en el Loop";
     let c = luz("portada", 0, 0, W, H, 0) + (logo ? `<image x="${M}" y="${M}" width="${LOGO[0]}" height="${LOGO[1]}" href="${logo}" xlink:href="${logo}"/>` : "");
     const aviso = [d.borrador && "Borrador, pendiente de revisar", d.prueba && "Ejemplo con datos inventados"].filter(Boolean);
     aviso.forEach((t, i) => { c += chip(W - M, M + 8 + i * 28, t, C.ambarSuave, C.ambarTexto, "end"); });
     // Panel de abajo: con lo que vino la persona y los datos de la cita
-    const datos = [[larga(d.fecha), d.servicio], d.referente && [d.referente, "Tu profesional de referencia"], d.proxima && [larga(d.proxima), "Tu próxima revisión"]].filter(Boolean);
+    const datos = [[larga(d.fecha), d.servicio], d.referente && [d.referente, "Te acompaña en el proceso"], d.proxima && [larga(d.proxima), "Tu próxima revisión"]].filter(Boolean);
     const x = 20, w = W - 40, p = 30, aw = w - 2 * p, meta = d.objetivo || "Lo concretamos contigo.";
     let z = 21, ls = partir(meta, "m", z, aw); if (ls.length > 4) { z = 15; ls = partir(meta, "m", z, aw, 11); }
     const il = Math.round(z * 1.36), h = 52 + ls.length * il + 82, y = H - 20 - h, cw = aw / datos.length;
     let t = 58; while (t > 26 && Math.max(ancho(pila + ",", "m", t), ancho(fin, "m", t)) > A - 6) t -= 2;
-    const base = y - 54;
-    c += (pila ? texto(M, base - t * 1.04, pila + ",", "m", t, C.blanco) : "") + texto(M, base, pila ? fin : "Así te mueves hoy", "m", t, C.blanco);
-    c += caja(x, y, w, h, 34, C.blanco) + texto(x + p, y + 37, d.objetivo ? "Viniste con este objetivo" : "Tu objetivo", "r", 12.5, C.gris) + parrafo(x + p, y + 42 + il, ls, "m", z, C.tinta, il);
+    const base = y - 84;
+    c += (pila ? texto(M, base - t * 1.04, pila + ",", "m", t, C.blanco) : "") + texto(M, base, pila ? fin : "Estás en el Loop", "m", t, C.blanco) + texto(M + 2, y - 42, VOZ.marca, "m", 17, C.blanco);
+    c += caja(x, y, w, h, 34, C.blanco) + texto(x + p, y + 37, d.objetivo ? "Tu objetivo, que ahora también es el nuestro" : "Tu objetivo", "r", 12.5, C.gris) + parrafo(x + p, y + 42 + il, ls, "m", z, C.tinta, il);
     const yd = y + h - 64;
     datos.forEach(([v, l], i) => { const xd = x + p + i * cw; c += texto(xd, yd + 18, partir(v, "s", 13, cw - 12, 1)[0], "s", 13, C.verde) + texto(xd, yd + 34, partir(l, "r", 10.5, cw - 12, 1)[0], "r", 10.5, C.gris); });
     return c;
@@ -113,12 +123,13 @@
     const junta = (base, fs) => { const h = base + fs.reduce((s, f) => s + f.h, 0); return h <= TOPE - 46 - 58 ? h : base + fs[0].h; };
     abrir();
 
-    // Mensaje del entrenador, sin caja: es una carta
-    if (d.mensaje) {
-      let ls = partir(d.mensaje, "r", 15.5, A - 40);
-      titulo(d.referente ? `${d.referente.split(" ")[0]} te cuenta` : "Lo que te queremos contar", 70);
+    // Qué entendemos por atleta y, después, el mensaje del entrenador. Sin caja: es una carta.
+    const carta = (t) => {
+      let ls = partir(t, "r", 15.5, A - 40);
       while (ls.length) { cabe(Math.min(ls.length, 3) * 23); const n = Math.max(1, Math.min(ls.length, Math.floor((TOPE - y) / 23))); c += parrafo(M, y + 14, ls.slice(0, n), "r", 15.5, C.tinta, 23); ls = ls.slice(n); y += n * 23 + 4; }
-    }
+    };
+    titulo("Para nosotros ya eres atleta", 70); carta(VOZ.atleta);
+    if (d.mensaje) { titulo(d.referente ? `Lo que ha visto ${d.referente.split(" ")[0]}` : "Lo que hemos visto en ti", 70); carta(d.mensaje); }
 
     // Cuerpo con las zonas
     const zonas = [...d.zonas].sort((a, b) => b.n - a.n);
@@ -126,7 +137,7 @@
       const w1 = 190, x2 = M + w1 + 28, w2 = A - w1 - 28;
       const filas = zonas.map((z) => { const ls = partir(z.nombre, "m", 13.5, w2 - 34); return { z, ls, h: ls.length * 17 + 40 }; });
       const suma = filas.reduce((s, f) => s + f.h, 0), h = Math.max(298, suma);
-      titulo("Dónde vamos a fijarnos", h);
+      titulo("Donde ponemos el foco", h, VOZ.foco);
       c += luz("panel", M, y, w1, h, 30) + cuerpo(M + w1 / 2 - 66, y + (h - 278) / 2, zonas, 1.1) + texto(M + w1 / 2, y + h - 13, "Visto de espaldas", "r", 10, "#DCEBE3", "middle");
       let yy = y + (h - suma) / 2 + 4;
       filas.forEach(({ z, ls, h: hf }, i) => {
@@ -142,7 +153,7 @@
     const ojo = d.movimientos.filter((m) => !m.bien), bien = d.movimientos.filter((m) => m.bien);
     if (ojo.length) {
       const fichas = ojo.map((m) => { const tit = partir(m.nombre, "s", 14.5, A - 128), cosas = m.cosas.concat(m.molesta ? ["Notaste molestias"] : []).map((t) => partir(t, "r", 12.5, A - 128)); const dentro = tit.length * 18 + cosas.reduce((s, l) => s + l.length * 16 + 3, 0); return { m, tit, cosas, dentro, h: Math.max(96, 36 + dentro) }; });
-      titulo(ojo.length === 1 ? "El movimiento en el que nos fijamos" : "Los movimientos en los que nos fijamos", fichas[0].h);
+      titulo("Los detalles, movimiento a movimiento", fichas[0].h);
       fichas.forEach(({ m, tit, cosas, h, dentro }) => {
         cabe(h); const y0 = y + (h - dentro) / 2;
         c += caja(M, y, A, h, 26, C.blanco) + luz("panel", M + 12, y + 12, 72, 72, 18) + figura(m.id, M + 21, y + 21, 54, C.blanco, "#A9CFC1") + parrafo(M + 104, y0 + 14, tit, "s", 14.5, C.tinta, 18);
@@ -154,7 +165,7 @@
     if (bien.length) {
       const w = (A - 32) / 3, celdas = bien.map((m) => ({ m, ls: partir(m.nombre, "m", 12, w - 58, 3) })), filas = [];
       for (let i = 0; i < celdas.length; i += 3) filas.push(celdas.slice(i, i + 3));
-      if (ojo.length) titulo("En el resto, nada concreto que destacar", 84); else titulo(bien.length === 1 ? "El movimiento que hemos mirado" : "Los movimientos que hemos mirado", 84, "No vimos nada concreto que destacar.");
+      titulo("Aquí ya tienes base", 84, VOZ.base);
       while (filas.length) {
         cabe(84);
         const n = Math.max(1, Math.min(filas.length, Math.floor((TOPE - y - 24) / 56))), h = 24 + n * 56;
@@ -166,7 +177,7 @@
 
     // Plan, sobre el verde de la portada
     const plan = (d.trabajo.length ? d.trabajo : [d.borrador ? "Lo decidimos contigo cuando terminemos de revisar la valoración." : "Lo concretamos contigo."]).map((t) => { const ls = partir(t, "m", 16, A - 60); return { ls, h: ls.length * 21 + 20 }; });
-    titulo("Por dónde vamos a tirar", junta(16, plan));
+    titulo("Lo que vamos a construir", junta(16, plan), d.trabajo.length ? VOZ.plan : "");
     while (plan.length) {
       cabe(16 + plan[0].h);
       let n = 1, h = 16 + plan[0].h; while (n < plan.length && y + h + plan[n].h <= TOPE) h += plan[n++].h;
@@ -180,7 +191,7 @@
     if (d.edw.length) {
       const dias = ["L", "M", "X", "J", "V", "S", "D"], paso = 27, x1 = W - M - 28 - 6 * paso;
       const fil = d.edw.map((t) => { const ls = partir(t, "m", 13.5, x1 - M - 52); return { ls, h: ls.length * 17 + 21 }; });
-      titulo("Tu trabajo del día a día", junta(50, fil), "Marca los días que lo hagas.");
+      titulo("Every Day Work", junta(50, fil), VOZ.edw);
       while (fil.length) {
         cabe(50 + fil[0].h);
         let n = 1, h = 50 + fil[0].h; while (n < fil.length && y + h + fil[n].h <= TOPE) h += fil[n++].h;
@@ -193,10 +204,10 @@
     }
 
     // Cierre: la próxima cita. Nunca sola en una página, que la fecha ya sale en la portada.
-    if (y + 80 <= TOPE) {
+    const fin = partir((d.proxima ? "Ese día volvemos a valorarte, vemos qué ha cambiado y ajustamos el plan para la siguiente vuelta. " : "Cada cierto tiempo volvemos a valorarte, vemos qué ha cambiado y ajustamos el plan para la siguiente vuelta. ") + (d.proxima ? VOZ.loop : VOZ.loop.replace("no esperes a ese día: escríbenos", "escríbenos")), "r", 15.5, A - 40);
+    if (y + 40 + fin.length * 23 <= TOPE) {
       y += 13;
-      c += texto(M, y + 22, d.proxima ? `Nos vemos el ${larga(d.proxima)}` : "Nos vemos en AXIS", "m", 25, C.tinta)
-        + parrafo(M, y + 46, partir((d.proxima ? "Ese día volvemos a mirar cómo te mueves y ajustamos lo que haga falta. " : "") + "Si algo te molesta o tienes dudas, escríbenos.", "r", 13.5, A - 40, 3), "r", 13.5, C.gris, 19);
+      c += texto(M, y + 20, d.proxima ? `El Loop sigue el ${larga(d.proxima)}` : "El Loop sigue", "m", 25, C.tinta) + parrafo(M, y + 54, fin, "r", 15.5, C.tinta, 23);
     }
     pags.push(c);
     return cerrar(pags, (d.borrador ? "Borrador, pendiente de revisar. " : "") + "Describe cómo te mueves hoy; no es un diagnóstico médico.", true);

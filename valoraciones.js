@@ -645,7 +645,7 @@
         h(Bloque, { cerrada }, h("div", { className: "vl-grid" },
           h(Texto, { label: "Qué vamos a trabajar (objetivos de movimiento) · cliente y equipo", largo: true, value: plan.movimiento, onChange: ponPlan("movimiento"), placeholder: "Mejorar la movilidad del tobillo" }),
           h(Texto, { label: "Every Day Work · cliente y equipo", largo: true, value: plan.edw, onChange: ponPlan("edw"), placeholder: "90-90 Breathing" }),
-          h(Texto, { label: "Mensaje para el cliente (opcional)", largo: true, value: plan.cliente, onChange: ponPlan("cliente"), placeholder: "Qué has visto, con tus palabras" }),
+          h(Texto, { label: "Mensaje para el cliente (opcional)", largo: true, value: plan.cliente, onChange: ponPlan("cliente"), placeholder: "Como se lo dirías en la sala: qué quiere conseguir, qué ya tiene, qué has visto y por dónde empezáis" }),
           h(Texto, { label: "Qué tener en cuenta en sala · solo equipo", largo: true, value: plan.sala, onChange: ponPlan("sala"), placeholder: "Variantes, límites, qué vigilar" }))),
         h("h3", null, "Seguimiento"), h(Seguimiento, { key: atleta.id, atleta, alGuardar: setAtleta })),
       h(Card, { titulo: "Validación profesional", extra: h(Chip, { c: ve.length ? "ojo" : "ok" }, ve.length ? "Preliminar" : "Lista para cerrar") },
