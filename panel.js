@@ -3542,7 +3542,8 @@ function AxisPanel({ perfil }) {
         const r = await window.__cajaSb.rpc("axis_personas").then((x) => x, () => ({ error: true }));
         if (!r.error && r.data && r.data.length) savedCoaches = r.data.map((p) => ({ ...(savedCoaches.find((c) => c.id === p.id) || { role: "Entrenador personal", email: "" }), id: p.id, name: p.nombre, color: p.color }));
       }
-      const faltan = DEFAULT_COACHES.filter((d) => !savedCoaches.some((c) => c.id === d.id));
+      // Lo que diga Supabase es el equipo completo; los de fábrica solo hacen falta la primera vez.
+      const faltan = entrenador ? [] : DEFAULT_COACHES.filter((d) => !savedCoaches.some((c) => c.id === d.id));
       setCoaches(faltan.length ? [...savedCoaches, ...faltan] : savedCoaches);
       const savedRooms = await loadKey("axis-rooms", DEFAULT_ROOMS);
       const roomsAntiguas = Array.isArray(savedRooms) && savedRooms.some((r) => r && LEGACY_ROOM_MAP[r.id]);
@@ -3667,6 +3668,7 @@ function AxisPanel({ perfil }) {
         const d = await (r.error.context && r.error.context.json ? r.error.context.json().catch(() => null) : null);
         throw new Error(d && d.error || "sin conexión");
       }
+      setAgendaPedida(r.data.actualizando ? Date.now() : 0);
       return { json: r.data, planB: false, externos: null };
     }
     const url = autoSyncUrl.trim();
@@ -3709,10 +3711,12 @@ function AxisPanel({ perfil }) {
   // Las guarda el panel de un administrador cuando acaba de leer bien con ellas.
   const conexionRef = useRef(false);
   const [conexionTraida, setConexionTraida] = useState(false);
-  async function guardarConexion() {
-    if (conexionRef.current || perfil !== "todo" || caja.rol !== "admin") return;
+  async function guardarConexion(probada) {
+    if (perfil !== "todo" || caja.rol !== "admin") return;
+    // Un ordenador con una dirección antigua leería datos viejos: esa no se comparte.
+    if (!probada && (conexionRef.current || Date.now() - syncedAtMs > 3 * 864e5)) return;
     conexionRef.current = true;
-    const r = await window.__cajaSb.rpc("axis_conexion_guardar", { p_url: autoSyncUrl.trim(), p_raw: await loadKey("axis-gist-raw", ""), p_clave: syncKey.trim() });
+    const r = await window.__cajaSb.rpc("axis_conexion_guardar", { p_url: autoSyncUrl.trim(), p_raw: await loadKey("axis-gist-raw", ""), p_clave: syncKey.trim(), p_probada: !!probada });
     if (r.error) conexionRef.current = false;
   }
   useEffect(() => { if (loaded && syncedAtMs) guardarConexion(); }, [perfil, caja.rol, loaded, syncedAtMs]);
@@ -3813,13 +3817,12 @@ function AxisPanel({ perfil }) {
         msg += descuadres.length ? ` \u26A0\uFE0F DESCUADRE con AimHarder (${descuadres.join("; ")}). No uses las cifras y avisa.` : " \u2705 Verificado: pagos y asistencias coinciden con lo le\xEDdo de AimHarder.";
       }
       if (planB) msg += " (Le\xEDdo por la v\xEDa de reserva de GitHub: puede ir unos minutos por detr\xE1s.)";
-      guardarConexion();
       setSyncedAtMs(syncedAt ? syncedAt.getTime() : null);
       setAutoSyncState({ status: descuadres.length ? "error" : enTiempoReal || !realStarted ? "done" : "error", msg });
       return !!enTiempoReal;
     } catch (e) {
       // Si falla la lectura NO se toca nada: el panel sigue con lo último que tenía guardado.
-      setAutoSyncState({ status: "error", msg: `No se han podido leer los datos sincronizados (${e.message}). El panel sigue mostrando los \xFAltimos que ten\xEDa guardados.${entrenador ? "" : " Comprueba la conexi\xF3n y la URL."}` });
+      setAutoSyncState({ status: "error", msg: entrenador ? `No se ha podido actualizar la agenda (${e.message}). Ves la \xFAltima que hab\xEDa guardada.` : `No se han podido leer los datos sincronizados (${e.message}). El panel sigue mostrando los \xFAltimos que ten\xEDa guardados. Comprueba la conexi\xF3n y la URL.` });
       return false;
     }
   }
@@ -3895,6 +3898,7 @@ function AxisPanel({ perfil }) {
       setAutoSyncState({ status: "error", msg: `La sincronizaci\xF3n con AimHarder ha fallado y no se ha cambiado nada: ${String(data.error || `HTTP ${res.status}`).replace(/^ERROR:\s*/, "")}` });
       return;
     }
+    guardarConexion(true); // la clave acaba de funcionar
     // GitHub puede tardar unos segundos en enseñar lo recién subido: se reintenta.
     for (let i = 0; i < 5; i++) {
       if (await handleAutoSync(false, started)) return;
@@ -3904,6 +3908,24 @@ function AxisPanel({ perfil }) {
   useEffect(() => {
     if (loaded && (autoSyncUrl.trim() || entrenador)) handleAutoSync(true);
   }, [loaded, conexionTraida]);
+  // Agenda del entrenador: se relee cada media hora y al volver a la pantalla. Si la función «agenda» acaba
+  // de pedir datos nuevos a AimHarder (tardan 1-3 minutos), se vuelve a mirar hasta que llegan.
+  const leerAgendaRef = useRef(null), agendaRef = useRef({ leida: 0, esperas: 0 });
+  leerAgendaRef.current = () => { agendaRef.current.leida = Date.now(); handleAutoSync(true); };
+  const [agendaPedida, setAgendaPedida] = useState(0);
+  useEffect(() => {
+    if (!agendaPedida || agendaRef.current.esperas >= 5) return;
+    const t = setTimeout(() => { agendaRef.current.esperas++; leerAgendaRef.current(); }, 6e4);
+    return () => clearTimeout(t);
+  }, [agendaPedida]);
+  useEffect(() => {
+    if (!loaded || !entrenador) return;
+    agendaRef.current.leida = Date.now();
+    const mirar = () => { if (document.visibilityState === "visible" && Date.now() - agendaRef.current.leida > 30 * 6e4) { agendaRef.current.esperas = 0; leerAgendaRef.current(); } };
+    const t = setInterval(mirar, 6e4);
+    document.addEventListener("visibilitychange", mirar);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", mirar); };
+  }, [loaded]);
   // Si al abrir los datos tienen más de AUTO_SYNC_HORAS y este portátil tiene la
   // clave, se lanza una sincronización real sola (una vez por apertura).
   useEffect(() => {
@@ -4321,7 +4343,7 @@ function AxisPanel({ perfil }) {
     var _a;
     return ((_a = coachOf(s)) == null ? void 0 : _a.name) || s.coachRaw || "\xBFCoach?";
   };
-  return /* @__PURE__ */ React.createElement("div", { className: "axis-root" }, /* @__PURE__ */ React.createElement("style", null, css), (autoSyncState.status === "error" || syncedAtMs && Date.now() - syncedAtMs > 864e5) && tab !== "sesiones" && /* @__PURE__ */ React.createElement("div", { role: "status", style: { background: "#FEF3E7", color: "#7A4A0B", padding: "8px 22px", fontSize: 13, fontWeight: 600, cursor: "pointer" }, onClick: () => setTab("sesiones") }, autoSyncState.status === "error" ? "\u26A0\uFE0F Hay un problema con la sincronizaci\xF3n de AimHarder: las cifras pueden no estar al d\xEDa. Pulsa aqu\xED para verlo." : `\u26A0\uFE0F Los datos de AimHarder son de hace ${Math.floor((Date.now() - syncedAtMs) / 864e5)} d\xEDa(s). Pulsa aqu\xED y dale a \xABSincronizar ahora\xBB.`), React.createElement(AlertaGestoria, { payments, areaDe, caja, tab, irA: setTab }), React.createElement("aside", { className: "axis-side" },
+  return /* @__PURE__ */ React.createElement("div", { className: "axis-root" }, /* @__PURE__ */ React.createElement("style", null, css), (autoSyncState.status === "error" || syncedAtMs && Date.now() - syncedAtMs > 864e5) && tab !== "sesiones" && /* @__PURE__ */ React.createElement("div", { role: "status", style: { background: "#FEF3E7", color: "#7A4A0B", padding: "8px 22px", fontSize: 13, fontWeight: 600, cursor: "pointer" }, onClick: () => entrenador ? handleAutoSync(false) : setTab("sesiones") }, entrenador ? autoSyncState.status === "error" ? `\u26A0\uFE0F ${autoSyncState.msg} Pulsa aqu\xED para reintentar.` : `\u26A0\uFE0F La agenda es de hace ${Math.floor((Date.now() - syncedAtMs) / 864e5)} d\xEDa(s). Pulsa aqu\xED para actualizarla.` : autoSyncState.status === "error" ? "\u26A0\uFE0F Hay un problema con la sincronizaci\xF3n de AimHarder: las cifras pueden no estar al d\xEDa. Pulsa aqu\xED para verlo." : `\u26A0\uFE0F Los datos de AimHarder son de hace ${Math.floor((Date.now() - syncedAtMs) / 864e5)} d\xEDa(s). Pulsa aqu\xED y dale a \xABSincronizar ahora\xBB.`), !entrenador && React.createElement(AlertaGestoria, { payments, areaDe, caja, tab, irA: setTab }), React.createElement("aside", { className: "axis-side" },
     React.createElement("div", { className: "axis-brand" },
       React.createElement("img", { className: "axis-logo", src: "img/axis-logo-blanco.png", alt: "Axis Health & Performance", width: 480, height: 142 }),
       React.createElement("button", {
@@ -4334,7 +4356,7 @@ function AxisPanel({ perfil }) {
       }, React.createElement("svg", { viewBox: "0 0 24 24", width: 18, height: 18, fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round", "aria-hidden": "true" },
         React.createElement("path", { d: "M20 11a8 8 0 0 0-14.3-4.6L4 8.5" }), React.createElement("path", { d: "M4 4v4.5h4.5" }), React.createElement("path", { d: "M4 13a8 8 0 0 0 14.3 4.6l1.7-2.1" }), React.createElement("path", { d: "M20 20v-4.5h-4.5" })),
         (syncRapido === "ok" || syncRapido === "aviso") && React.createElement("span", { className: "axis-syncbadge " + syncRapido, "aria-hidden": "true" }, syncRapido === "ok" ? "✓" : "!"))),
-    syncRapido === "aviso" && React.createElement("button", { type: "button", className: "axis-synctoast", onClick: () => entrenador ? handleAutoSync(false) : setTab("sesiones") }, React.createElement("b", null, entrenador ? "No se ha podido actualizar la agenda" : "Revisa la sincronización"), React.createElement("span", null, entrenador ? "Reintentar" : "Ver detalle")),
+    syncRapido === "aviso" && !entrenador && React.createElement("button", { type: "button", className: "axis-synctoast", onClick: () => setTab("sesiones") }, React.createElement("b", null, "Revisa la sincronización"), React.createElement("span", null, "Ver detalle")),
     React.createElement("nav", { className: "axis-groups", "aria-label": "Secciones del panel" }, gruposNav.map((g) => React.createElement(React.Fragment, { key: g.id }, React.createElement("button", {
       className: "axis-group" + (GRUPO_DE[tab] === g.id ? " on" : ""),
       "aria-current": GRUPO_DE[tab] === g.id ? "page" : void 0,
@@ -4374,7 +4396,7 @@ function AxisPanel({ perfil }) {
     "Descargar .ics del d\xEDa (",
     daySessions.filter((s) => !s.sent).length,
     ")"
-  ))), !daySessions.length ? /* @__PURE__ */ React.createElement("div", { style: { background: "#fff", border: "1px dashed #C9D2CD", borderRadius: 12, padding: 40, textAlign: "center", color: "#5A6B63" } }, "No hay sesiones para este d\xEDa. Pulsa \xABSincronizar ahora\xBB en la pesta\xF1a ", /* @__PURE__ */ React.createElement("b", null, "Sincronizaci\xF3n"), " o a\xF1ade una sesi\xF3n manual.") : /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: `56px repeat(${rooms.length}, 1fr)`, background: "#fff", border: "1px solid #DDE4E0", borderRadius: 12, overflow: "hidden" } }, /* @__PURE__ */ React.createElement("div", { style: { borderBottom: "2px solid #12211B" } }), rooms.map((r) => /* @__PURE__ */ React.createElement("div", { key: r.id, className: "axis-display", style: { padding: "10px 12px", fontSize: 18, fontWeight: 700, textTransform: "uppercase", borderBottom: "2px solid #12211B", borderLeft: "1px solid #EDF1EF" } }, r.name, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "Barlow", fontSize: 12, fontWeight: 500, color: "#5A6B63", marginLeft: 8 } }, daySessions.filter((s) => s.roomId === r.id).length, " sesiones"))), /* @__PURE__ */ React.createElement("div", { style: { position: "relative", height: totalH } }, hours.map((h) => /* @__PURE__ */ React.createElement("div", { key: h, style: { position: "absolute", top: (h - DAY_START) * 60 * PX_PER_MIN - 7, right: 8, fontSize: 11, color: "#8A978F" } }, pad(h), ":00"))), rooms.map((r) => /* @__PURE__ */ React.createElement("div", { key: r.id, style: { position: "relative", height: totalH, borderLeft: "1px solid #EDF1EF" } }, hours.map((h) => /* @__PURE__ */ React.createElement("div", { key: h, style: { position: "absolute", top: (h - DAY_START) * 60 * PX_PER_MIN, left: 0, right: 0, borderTop: "1px solid #EDF1EF" } })), date === todayISO() && nowMin >= DAY_START * 60 && nowMin <= DAY_END * 60 && /* @__PURE__ */ React.createElement("div", { style: { position: "absolute", top: (nowMin - DAY_START * 60) * PX_PER_MIN, left: 0, right: 0, borderTop: "2px solid #E11D48", zIndex: 3 } }), daySessions.filter((s) => s.roomId === r.id).map((s) => {
+  ))), !daySessions.length ? /* @__PURE__ */ React.createElement("div", { style: { background: "#fff", border: "1px dashed #C9D2CD", borderRadius: 12, padding: 40, textAlign: "center", color: "#5A6B63" } }, entrenador ? "No hay sesiones para este d\xEDa." : React.createElement(React.Fragment, null, "No hay sesiones para este d\xEDa. Pulsa \xABSincronizar ahora\xBB en la pesta\xF1a ", /* @__PURE__ */ React.createElement("b", null, "Sincronizaci\xF3n"), " o a\xF1ade una sesi\xF3n manual.")) : /* @__PURE__ */ React.createElement("div", { style: { display: "grid", gridTemplateColumns: `56px repeat(${rooms.length}, 1fr)`, background: "#fff", border: "1px solid #DDE4E0", borderRadius: 12, overflow: "hidden" } }, /* @__PURE__ */ React.createElement("div", { style: { borderBottom: "2px solid #12211B" } }), rooms.map((r) => /* @__PURE__ */ React.createElement("div", { key: r.id, className: "axis-display", style: { padding: "10px 12px", fontSize: 18, fontWeight: 700, textTransform: "uppercase", borderBottom: "2px solid #12211B", borderLeft: "1px solid #EDF1EF" } }, r.name, /* @__PURE__ */ React.createElement("span", { style: { fontFamily: "Barlow", fontSize: 12, fontWeight: 500, color: "#5A6B63", marginLeft: 8 } }, daySessions.filter((s) => s.roomId === r.id).length, " sesiones"))), /* @__PURE__ */ React.createElement("div", { style: { position: "relative", height: totalH } }, hours.map((h) => /* @__PURE__ */ React.createElement("div", { key: h, style: { position: "absolute", top: (h - DAY_START) * 60 * PX_PER_MIN - 7, right: 8, fontSize: 11, color: "#8A978F" } }, pad(h), ":00"))), rooms.map((r) => /* @__PURE__ */ React.createElement("div", { key: r.id, style: { position: "relative", height: totalH, borderLeft: "1px solid #EDF1EF" } }, hours.map((h) => /* @__PURE__ */ React.createElement("div", { key: h, style: { position: "absolute", top: (h - DAY_START) * 60 * PX_PER_MIN, left: 0, right: 0, borderTop: "1px solid #EDF1EF" } })), date === todayISO() && nowMin >= DAY_START * 60 && nowMin <= DAY_END * 60 && /* @__PURE__ */ React.createElement("div", { style: { position: "absolute", top: (nowMin - DAY_START * 60) * PX_PER_MIN, left: 0, right: 0, borderTop: "2px solid #E11D48", zIndex: 3 } }), daySessions.filter((s) => s.roomId === r.id).map((s) => {
     const top = Math.max(0, (toMin(s.start) - DAY_START * 60) * PX_PER_MIN);
     const h = Math.max(26, (toMin(s.end) - toMin(s.start)) * PX_PER_MIN - 2);
     return /* @__PURE__ */ React.createElement(
@@ -4470,7 +4492,7 @@ function EquipoSalas({ coaches, setCoaches, rooms, setRooms, caja, equipoEstado,
   };
   const quitar = (i) => {
     const c = coaches[i];
-    if (window.confirm(`¿Quitar a ${c.name} del equipo? Sus sesiones pasarán a salir como «Sin asignar».`)) setCoaches((p) => p.filter((x, j) => j !== i));
+    if (window.confirm(`¿Quitar a ${c.name} del equipo? Sus sesiones y sus tareas pasarán a salir como «Sin asignar» y ya no podrá entrar en el panel.`)) setCoaches((p) => p.filter((x, j) => j !== i));
   };
   const est = equipoEstado || { st: "local", msg: "" };
   const pastilla = est.st === "ok" ? { t: "Guardado en Supabase", c: "ok" } : est.st === "guardando" || est.st === "cargando" ? { t: est.st === "guardando" ? "Guardando…" : "Cargando…", c: "" } : est.st === "error" ? { t: "Error al guardar", c: "warn" } : { t: caja && caja.estado === "ok" && !caja.puedeEditar ? "Solo lectura" : "Solo en este ordenador", c: "warn" };
@@ -4518,4 +4540,4 @@ function EquipoSalas({ coaches, setCoaches, rooms, setRooms, caja, equipoEstado,
       h("div", { className: "eq-salas" }, rooms.map((r, i) => h("input", { key: r.id, className: "axis-input", value: r.name, "aria-label": "Nombre de la sala", onChange: (e) => setRooms((p) => p.map((x, j) => j === i ? { ...x, name: e.target.value } : x)) })))));
 }
 const rootEl = document.getElementById("root");
-ReactDOM.createRoot(rootEl).render(window.AxisAccesos ? React.createElement(AxisAccesos.Puerta, { Panel: AxisPanel }) : React.createElement(AxisPanel, { perfil: "libre" }));
+ReactDOM.createRoot(rootEl).render(window.AxisAccesos ? React.createElement(AxisAccesos.Puerta, { Panel: AxisPanel }) : React.createElement("p", { style: { padding: 24 } }, "No se ha podido cargar el panel completo. Recarga la página."));

@@ -629,7 +629,10 @@
   try { if (window.localStorage.getItem(CUENTA_KEY) !== CUENTA) { writeMap({}); nativeSetItem(CUENTA_KEY, CUENTA); } } catch (e) {}
   waitForGis(20);
   /* Si este navegador ya dio el permiso, intenta reconectar en silencio al abrir. */
-  if (hayPermiso() && cuentaGuardada()) setTimeout(function () { connect(false); }, 2500);
+  if (hayPermiso() && cuentaGuardada()) setTimeout(function alAbrir() {
+    if (window.__axisPermiso === false) return void setTimeout(alAbrir, 3000); /* aún se está comprobando el usuario */
+    connect(false);
+  }, 2500);
   /* API para el botón general «Sincronizar ahora» del panel */
   window.AxisGcal = {
     hayPermiso: hayPermiso,

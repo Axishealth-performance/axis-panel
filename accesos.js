@@ -23,6 +23,8 @@
   const PRIVADO = ["axis-payments", "axis-autosync-url", "axis-gist-raw", "axis-sync-key", "axis-caja-cache", "axis-caja-app-cache"];
   const configurado = () => !!leer("axis-autosync-url");
 
+  window.__axisPermiso = false; // hasta que la puerta abra, gcal.js no toca el calendario
+
   /* ---------- puerta ---------- */
   function Puerta({ Panel }) {
     const [usuario, setUsuario] = useState(void 0); // undefined = aún no se sabe · null = nadie
@@ -44,7 +46,7 @@
       (async () => {
         const guardado = usuario && leer(CLAVE_PERFIL), sabido = guardado && guardado.id === usuario.id ? guardado.perfil : "";
         if (sabido) abrir(sabido); else if (usuario) cerrar("cargando"); else if (leer(CLAVE_OBLIGA) !== null) sinUsuario(leer(CLAVE_OBLIGA), "login");
-        if (!SB()) return sinUsuario(false, "login");
+        if (!SB()) return leer(CLAVE_OBLIGA) ? cerrar("error", "no hay conexión con Supabase") : abrir("libre");
         const [p, o] = await Promise.all([usuario ? SB().rpc("axis_perfil") : { data: null }, SB().rpc("axis_login_obligatorio")]);
         if (!vivo) return;
         const obliga = o.error ? !!leer(CLAVE_OBLIGA) : !!o.data;
@@ -73,7 +75,7 @@
         : h("div", { className: "vl-page" }, h(Card, { className: "vl-login" },
           e.st === "cargando" ? h("p", { className: "vl-gris" }, "Cargando…")
             : e.st === "sin" ? h(React.Fragment, null, h("p", null, `El usuario ${usuario.email} no tiene permiso para ver el panel. Pídeselo a un administrador.`), h("div", null, h(Btn, { onClick: caja.api.salir }, "Entrar con otro usuario")))
-              : h(React.Fragment, null, h("p", null, `No se ha podido comprobar tu acceso (${e.msg}).`), h("div", { className: "vl-barra" }, h(Btn, { tipo: "primary", onClick: () => setIntento((n) => n + 1) }, "Reintentar"), usuario && h(Btn, { onClick: caja.api.salir }, "Entrar con otro usuario"))))));
+              : h(React.Fragment, null, h("p", null, `No se ha podido comprobar tu acceso (${e.msg}).`), h("div", { className: "vl-barra" }, h(Btn, { tipo: "primary", onClick: () => SB() ? setIntento((n) => n + 1) : window.location.reload() }, "Reintentar"), usuario && h(Btn, { onClick: caja.api.salir }, "Entrar con otro usuario"))))));
   }
 
   /* ---------- Ajustes › Accesos ---------- */
