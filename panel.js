@@ -878,6 +878,10 @@ const PERDONADAS = {
 const SESIONES_GRATIS = {
   "emma stanley carneiro": ["2026-08-24"] // nutrición con Martí, perdonada; su bono de 3 (30/11) cubre desde el 30/11
 };
+// Lo mismo, por número de sesión de AimHarder → fecha: no se cobra al cliente ni se paga al entrenador.
+const SESIONES_SIN_COBRO = {
+  "1508628": "2026-12-18" // fisio de las 17:00 con Erik
+};
 // Bonos que en AimHarder llevan una fecha de emisión anterior a cuando se empezaron a gastar:
 // id del pago → día desde el que toca usarlos. Solo cambia el orden en que se gastan; la fecha,
 // el importe y lo que queda por cobrar siguen siendo los de AimHarder.
@@ -1101,7 +1105,7 @@ function buildSessionLedger(payments, sessions, coaches, hoy, nowMin, tipos = SE
           continue;
         }
       }
-      if ((SESIONES_GRATIS[normName(cl)] || []).includes(s.date)) {
+      if ((SESIONES_GRATIS[normName(cl)] || []).includes(s.date) || SESIONES_SIN_COBRO[String(s.id).split("@")[0]] === s.date) {
         rows.push({ date: s.date, start: s.start, sid: s.id, coach, tipo, client: cl, value: 0, origen: "Sesión gratuita", seller: null, sinBono: false, perdonada: true });
         continue;
       }
