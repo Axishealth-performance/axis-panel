@@ -878,6 +878,65 @@ const PERDONADAS = {
 const SESIONES_GRATIS = {
   "emma stanley carneiro": ["2026-08-24"] // nutrición con Martí, perdonada; su bono de 3 (30/11) cubre desde el 30/11
 };
+// Bonos que en AimHarder llevan una fecha de emisión anterior a cuando se empezaron a gastar:
+// id del pago → día desde el que toca usarlos. Solo cambia el orden en que se gastan; la fecha,
+// el importe y lo que queda por cobrar siguen siendo los de AimHarder.
+const ORDEN_DE_USO = {
+  "15449856": "2026-12-23", // Performance Group de 360 € emitido el 01/11/2026 (200 € + 160 €):
+  "15520247": "2026-12-23" //  va después del bono del 06/11/2026, que se acabó el 22/12
+};
+// Bono cobrado en varias partes: AimHarder lo guarda como varios pagos con el mismo cliente,
+// concepto, vendedor y fecha de emisión. Se juntan en un solo bono si el importe dice que son
+// trozos: en el Performance Group, alguna parte no da para sesiones enteras de 45 €; en el resto,
+// la suma de todas no pasa del precio de un único bono. Dos bonos completos comprados el mismo
+// día siguen siendo dos.
+const FAMILIAS_PARTIDAS = ["Entrenamiento personal", "Fisioterapia", "Performance Group", "Nutrición"];
+const TOPE_SESION_BONO = 70;
+function unirPagosPartidos(payments) {
+  const grupos = /* @__PURE__ */ new Map();
+  for (const p of payments) {
+    if (p.ext || Array.isArray(p.servicios) || !(p.amt > 0) || !p.cl || / \+ /.test(p.co || "")) continue;
+    const pr = productOf(p.co, p.cat);
+    const fam = creditFamily(pr);
+    if (pr.iniciacion || !pr.sesiones || !FAMILIAS_PARTIDAS.includes(fam)) continue;
+    const clave = [normName(p.cl), normName(p.co), p.em || p.d || "", personKeyOfPayment(p)].join("|");
+    const g = grupos.get(clave) || grupos.set(clave, { porImporte: fam === "Performance Group" && !pr.sesionesFijas, sesiones: pr.sesiones, partes: [] }).get(clave);
+    g.partes.push(p);
+  }
+  const unidos = /* @__PURE__ */ new Map(), fuera = /* @__PURE__ */ new Set();
+  for (const g of grupos.values()) {
+    if (g.partes.length < 2) continue;
+    const total = g.partes.reduce((a, p) => a + p.amt, 0);
+    const enteras = (v) => Math.abs(v / PRECIO_SESION_PG - Math.round(v / PRECIO_SESION_PG)) < 0.01;
+    if (g.porImporte ? g.partes.every((p) => enteras(p.amt)) : total / g.sesiones > TOPE_SESION_BONO) continue;
+    // Primero se gasta el dinero ya cobrado (por fecha de cobro) y al final lo que queda pendiente.
+    const partes = [...g.partes].sort((a, b) => (a.st === "fin" ? 0 : 1) - (b.st === "fin" ? 0 : 1) || (a.d || "").localeCompare(b.d || "") || String(a.id).localeCompare(String(b.id), void 0, { numeric: true }));
+    const cobradas = partes.filter((p) => p.st === "fin");
+    for (const p of partes) fuera.add(p);
+    unidos.set(partes[0], {
+      ...partes[0],
+      amt: total,
+      em: partes[0].em || partes[0].d || "",
+      d: cobradas.length ? cobradas[cobradas.length - 1].d : partes[0].d,
+      st: cobradas.length === partes.length ? "fin" : "pen",
+      partes: partes.map((p) => ({ id: String(p.id), amt: p.amt, st: p.st, d: p.d || "", met: p.met || "" }))
+    });
+  }
+  return payments.flatMap((p) => unidos.has(p) ? [unidos.get(p)] : fuera.has(p) ? [] : [p]);
+}
+// Dinero que gasta una sesión de un bono partido: de qué pago sale cada euro.
+function trozosDeSesion(cr) {
+  const desde = cr.gastado || 0, hasta = desde + cr.unit;
+  cr.gastado = hasta;
+  const trozos = [];
+  let ini = 0;
+  for (const p of cr.partes) {
+    const v = Math.min(hasta, ini + p.amt) - Math.max(desde, ini);
+    if (v > 0.005) trozos.push({ cid: p.id, value: v, cobro: p.st === "fin" ? p.d : null, cmet: p.met });
+    ini += p.amt;
+  }
+  return trozos;
+}
 const PREFS_CREDITO = {
   "Fisioterapia": [(c) => c.fam === "Fisioterapia", (c) => c.generic, (c) => c.fam === "Viaje"],
   "Entrenamiento personal": [(c) => c.fam === "Entrenamiento personal", (c) => c.fam === "Online", (c) => c.fam === "Viaje"],
@@ -903,7 +962,7 @@ function buildSessionLedger(payments, sessions, coaches, hoy, nowMin, tipos = SE
   const credits = /* @__PURE__ */ new Map();
   // Forma de pago de cada cobro (efectivo, transferencia, tarjeta, domiciliado…).
   const metodoDe = new Map(payments.map((p) => [String(p.id), p.met || ""]));
-  for (const p of payments) {
+  for (const p of unirPagosPartidos(payments)) {
     if (p.ext) continue; // pago externo: no cubre sesiones de AimHarder
     let pr = productOf(p.co, p.cat);
     const fam = creditFamily(pr);
@@ -959,6 +1018,8 @@ function buildSessionLedger(payments, sessions, coaches, hoy, nowMin, tipos = SE
       d: p.d || "",
       // Orden de uso: fecha de emisión (en los pendientes, p.d ya es la emisión).
       e: p.em || p.d || "",
+      orden: [p.id, ...(p.partes || []).map((x) => x.id)].map((id) => ORDEN_DE_USO[String(id)]).find(Boolean) || "",
+      partes: p.partes || null,
       fam,
       // Bono sin área ("sin especificar"): solo los de EP pueden cubrir fisio.
       generic: fam === "Entrenamiento personal" && !areaOf(stripAccents(p.co || "")),
@@ -978,7 +1039,7 @@ function buildSessionLedger(payments, sessions, coaches, hoy, nowMin, tipos = SE
     credits.set(key, list);
   }
   for (const l of credits.values()) {
-    l.sort((a, b) => a.e.localeCompare(b.e) || String(a.id).localeCompare(String(b.id), void 0, { numeric: true }));
+    l.sort((a, b) => (a.orden || a.e).localeCompare(b.orden || b.e) || String(a.id).localeCompare(String(b.id), void 0, { numeric: true }));
     for (const c of l) c.total = c.left;
   }
   const names = [...credits.keys()];
@@ -1069,6 +1130,12 @@ function buildSessionLedger(payments, sessions, coaches, hoy, nowMin, tipos = SE
         if (cr.agrupado) cr.n += 1;
         if (!cr.ultimo || s.date > cr.ultimo) cr.ultimo = s.date;
         rows.push({ date: s.date, start: s.start, sid: s.id, coach, tipo, client: cl, cid: String(cr.id), value: cr.unit, origen: cr.origen, seller: cr.seller, pendiente: cr.st === "pen", cobro: cr.st === "fin" ? cr.d : null, sinBono: false, agrupado: cr.agrupado ? cr : null, cfam: cr.fam, cpack: !!cr.pack, cmet: metodoDe.get(String(cr.id)) || "" });
+        if (cr.partes) {
+          const fila = rows[rows.length - 1];
+          fila.trozos = trozosDeSesion(cr);
+          fila.pendiente = fila.trozos.some((t) => !t.cobro);
+          fila.cobro = fila.pendiente ? null : fila.trozos[fila.trozos.length - 1].cobro;
+        }
         if (tipo === "Valoración inicial" && cr.dual) {
           const fila = rows[rows.length - 1];
           fila.dual = true;
@@ -1227,7 +1294,14 @@ function pagoCoach(k, ledger, sessions, coaches, prefix, hoy, nowMin, dejar) {
     const v = porId.get(sid);
     return !!v && sessions.some((o) => o.id !== v.id && o.date === v.date && sessionTypeOf(o.title) === "Valoración inicial" && personKeyOfSession(o, coaches) !== k && toMin(o.start) < toMin(v.end) && toMin(v.start) < toMin(o.end));
   };
-  for (const r of ledger) {
+  // Sesión de un bono pagado en partes: cada trozo se paga según cuándo y cómo se cobró, y la
+  // sesión se cuenta una sola vez, en el trozo más grande.
+  const porTrozos = (r) => {
+    if (!r.trozos || r.trozos.length < 2) return [r.trozos && r.trozos[0] ? { ...r, ...r.trozos[0], value: r.value } : r];
+    const mayor = r.trozos.reduce((a, t) => t.value > a.value ? t : a);
+    return r.trozos.map((t) => ({ ...r, ...t, cuenta: t === mayor ? 1 : 0 }));
+  };
+  for (const r of ledger.flatMap(porTrozos)) {
     if (r.coach !== k || r.perdonada) continue;
     let pct = cfg.pct[r.tipo];
     if (pct == null) continue;
@@ -1252,7 +1326,7 @@ function pagoCoach(k, ledger, sessions, coaches, prefix, hoy, nowMin, dejar) {
     const pago = base * pct;
     // Con IVA: cada sesión con el suyo (fisio, nutrición y valoración suelta al 0 %).
     const pagoIva = pago * (1 + iva);
-    const fila = { date: r.date, start: r.start, tipo: key.startsWith("val|") || key !== r.tipo ? concepto : r.tipo, quien: r.client, origen: r.origen, base, pago, cobro: r.cobro || null, met: r.cmet || "", sinBono: r.sinBono };
+    const fila = { date: r.date, start: r.start, tipo: key.startsWith("val|") || key !== r.tipo ? concepto : r.tipo, quien: r.client, origen: r.origen, base, pago, cobro: r.cobro || null, met: r.cmet || "", sinBono: r.sinBono, cuenta: r.cuenta };
     if (r.sinBono) {
       if (mesSesion.startsWith(prefix)) sinBono.push(fila);
       continue;
@@ -1265,7 +1339,7 @@ function pagoCoach(k, ledger, sessions, coaches, prefix, hoy, nowMin, dejar) {
     if (!mesPago.startsWith(prefix)) continue;
     const g = mesSesion < mesPago ? "atras" : "mes";
     const l = linea(g, key, concepto, pctTxt(pct));
-    l.n += r.peso || 1;
+    l.n += r.cuenta != null ? r.cuenta : r.peso || 1;
     l.base += base;
     l.pago += pago;
     l.pagoIva += pagoIva;
@@ -1470,7 +1544,7 @@ function PagoCoach({ k, p, ledger, sessions, coaches, periodo, month, year, etiq
       h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Mes de pago"), h("th", { style: th }, PAGO_COACH[k].sinIva ? "Del mes" : "Del mes (sin IVA)"), h("th", { style: th }, PAGO_COACH[k].sinIva ? "Atrasadas" : "Atrasadas (sin IVA)"), h("th", { style: th }, "A pagar"))),
       h("tbody", null, meses.map((x) => h("tr", { key: x.m }, h("td", { style: tdL }, monthLabel(x.m)), h("td", { style: td }, eur2(x.mes)), h("td", { style: td }, x.atras ? eur2(x.atras) : "–"), h("td", { style: { ...td, fontWeight: 700 } }, eur2(x.aPagar)))))),
     todas.length > 0 && h("details", { style: { marginTop: 14 } },
-      h("summary", { style: { cursor: "pointer", fontSize: 13, fontWeight: 700 } }, "Ver el cálculo sesión a sesión (", todas.length, ")"),
+      h("summary", { style: { cursor: "pointer", fontSize: 13, fontWeight: 700 } }, "Ver el cálculo sesión a sesión (", todas.reduce((a, d) => a + (d.cuenta != null ? d.cuenta : 1), 0), ")"),
       h("div", { style: { overflowX: "auto", marginTop: 8 } }, h("table", { style: { borderCollapse: "collapse", width: "100%", minWidth: 720 } },
         h("thead", null, h("tr", null, ["Fecha", "Hora", "Tipo", "Cliente / asistentes", "Bono de origen", "Cobro"].map((t) => h("th", { key: t, style: { ...th, textAlign: "left" } }, t)), h("th", { style: th }, PAGO_COACH[k].sinIva ? "Valor" : "Valor sin IVA"), h("th", { style: th }, "A pagar"))),
         h("tbody", null, todas.map((d, i) => h("tr", { key: i, style: { background: d.sinBono ? "#FEF3E7" : d.pendiente ? C_SOFT : d.atras ? "#EEF4FB" : void 0, color: d.pendiente ? C_MUTED : void 0 } }, h("td", { style: tdL }, fmtD(d.date)), h("td", { style: tdL }, d.start || "–"), h("td", { style: tdL }, d.tipo), h("td", { style: tdL }, d.quien), h("td", { style: { ...tdL, color: d.sinBono ? C_WARN : void 0 } }, d.origen), h("td", { style: { ...tdL, color: d.sinBono ? C_WARN : void 0 } }, estado(d)), h("td", { style: td }, d.base == null ? "–" : eur2(d.base)), h("td", { style: { ...td, fontWeight: 700 } }, d.pendiente || d.sinBono ? "–" : eur2(d.pago))))))),
@@ -1655,10 +1729,12 @@ function crearAreaDe(rows) {
   const uso = /* @__PURE__ */ new Map();
   for (const r of rows || []) {
     if (!r.cid || r.sinBono) continue;
-    const m = uso.get(r.cid) || {};
     const a = areaDeTipoSesion(r.tipo);
-    m[a] = (m[a] || 0) + 1;
-    uso.set(r.cid, m);
+    for (const id of r.trozos ? r.trozos.map((t) => t.cid) : [r.cid]) {
+      const m = uso.get(id) || {};
+      m[a] = (m[a] || 0) + 1;
+      uso.set(id, m);
+    }
   }
   const cache = /* @__PURE__ */ new Map();
   return (p) => {
@@ -1815,7 +1891,7 @@ function BonosPorPersona({ payments, creditos, persona, box }) {
     const g = new Map();
     for (const c of creditos || []) {
       if (c.agrupado || !Number.isFinite(c.total)) continue;
-      const p = byId.get(String(c.id));
+      const p = byId.get(String(c.id)); // bono en partes: la primera es la cobrada
       if (!p || !p.cl || p.st !== "fin") continue;
       const k = normName(p.cl);
       const e = g.get(k) || g.set(k, { cl: p.cl, fams: new Map(), left: 0, total: 0, ultimoPago: "" }).get(k);
@@ -1915,8 +1991,7 @@ function TodosLosCobros({ payments, areaDe, month, creditos }) {
     const m = new Map();
     for (const c of creditos || []) {
       if (c.agrupado || !Number.isFinite(c.total)) continue;
-      const k = String(c.id);
-      m.set(k, [...m.get(k) || [], c]);
+      for (const k of c.partes ? c.partes.map((p) => p.id) : [String(c.id)]) m.set(k, [...m.get(k) || [], c]);
     }
     return m;
   }, [creditos]);
@@ -1964,7 +2039,9 @@ function TodosLosCobros({ payments, areaDe, month, creditos }) {
   const descargar = () => {
     const esc = (v) => `"${String(v == null ? "" : v).replace(/"/g, '""')}"`;
     const cab = ["Fecha", "Cliente", "Concepto", "Categor\xEDa", "Producto", "Importe", "Forma de pago", "Estado", "Vendido por", "Origen", "Sesiones del bono", "Sesiones usadas", "Sesiones por usar"];
-    const filas = lista.map((p) => [p.d, p.cl, p.co, p.area, p.producto, String(p.amt.toFixed(2)).replace(".", ","), metodoLabel(p.met), p.st === "fin" ? "Cobrado" : "Pendiente", p.vend, p.origen, p.bonos.length ? p.bonos.reduce((a, b) => a + b.total, 0) : "", p.bonos.length ? p.bonos.reduce((a, b) => a + b.total - b.left, 0) : "", p.bonos.length ? p.quedan : ""].map(esc).join(";"));
+    // Un bono en varios pagos pone sus sesiones solo en uno, para que al sumar la columna no se dupliquen.
+    const propios = (p) => p.bonos.filter((b) => String(b.id) === String(p.id));
+    const filas = lista.map((p) => [p.d, p.cl, p.co, p.area, p.producto, String(p.amt.toFixed(2)).replace(".", ","), metodoLabel(p.met), p.st === "fin" ? "Cobrado" : "Pendiente", p.vend, p.origen, propios(p).length ? propios(p).reduce((a, b) => a + b.total, 0) : "", propios(p).length ? propios(p).reduce((a, b) => a + b.total - b.left, 0) : "", propios(p).length ? propios(p).reduce((a, b) => a + b.left, 0) : ""].map(esc).join(";"));
     const blob = new Blob(["﻿" + [cab.map(esc).join(";"), ...filas].join("\r\n")], { type: "text/csv;charset=utf-8" });
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
@@ -2027,7 +2104,7 @@ function TodosLosCobros({ payments, areaDe, month, creditos }) {
             h("td", { style: { ...td, textAlign: "right", fontWeight: 700, whiteSpace: "nowrap" } }, eurC(p.amt)),
             h("td", { style: td }, metodoLabel(p.met) || "–"),
             h("td", { style: { ...td, color: p.st === "fin" ? C_GOOD : C_WARN, fontWeight: 600 } }, p.st === "fin" ? "Cobrado" : "Pendiente"),
-            h("td", { style: { ...td, fontSize: 12, whiteSpace: "nowrap" } }, p.bonos.length ? p.bonos.map((k, i) => h("div", { key: i, style: { color: k.left > 0 ? C_WARN : C_GOOD, fontWeight: 600 }, title: k.left > 0 ? "Sesiones sin usar" : "Bono completado" }, `${FAM_CORTA[k.fam] || k.fam} ${k.total - k.left}/${k.total}`, k.left > 0 ? ` \xB7 quedan ${k.left}` : " \u2713")) : h("span", { style: { color: C_MUTED } }, "\u2013")),
+            h("td", { style: { ...td, fontSize: 12, whiteSpace: "nowrap" } }, p.bonos.length ? p.bonos.map((k, i) => h("div", { key: i, style: { color: k.left > 0 ? C_WARN : C_GOOD, fontWeight: 600 }, title: k.left > 0 ? "Sesiones sin usar" : "Bono completado" }, `${FAM_CORTA[k.fam] || k.fam} ${k.total - k.left}/${k.total}`, k.left > 0 ? ` \xB7 quedan ${k.left}` : " \u2713", k.partes ? h("div", { style: { fontWeight: 400, fontSize: 11, color: C_MUTED } }, `un bono de ${eurC(k.total * k.unit)} en ${k.partes.length} pagos`) : null)) : h("span", { style: { color: C_MUTED } }, "\u2013")),
             h("td", { style: td }, p.vend || "–"),
             h("td", { style: { ...td, fontSize: 12, color: C_MUTED } }, p.origen)))))),
       lista.length > mostrar && h("div", { style: { marginTop: 10, display: "flex", gap: 10, alignItems: "center" } },

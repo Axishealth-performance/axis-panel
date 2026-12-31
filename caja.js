@@ -278,7 +278,7 @@
     }
     const delMes = caja.pagos.filter((c) => (c.fecha || "").startsWith(month)).sort((a, b) => b.fecha.localeCompare(a.fecha));
     const idPanel = (c) => (info.pareja.has(c.id) ? String(info.pareja.get(c.id).id) : "caja-" + c.id);
-    const bonosDe = (c) => (creditos || []).filter((k) => String(k.id) === idPanel(c) && Number.isFinite(k.total));
+    const bonosDe = (c) => (creditos || []).filter((k) => (k.partes ? k.partes.some((p) => p.id === idPanel(c)) : String(k.id) === idPanel(c)) && Number.isFinite(k.total));
     const total = delMes.reduce((a, c) => a + c.importe_cents, 0) / 100;
     const conBono = delMes.filter((c) => bonosDe(c).length).length;
     const enlazados = delMes.filter((c) => info.pareja.has(c.id)).length;
