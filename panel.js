@@ -1213,6 +1213,7 @@ function pagoCoach(k, ledger, sessions, coaches, prefix, hoy, nowMin, dejar) {
   const sinBono = [];
   const efectivo = { mes: 0, atras: 0 };
   const efectivoIva = { mes: 0, atras: 0 };
+  const efectivoPorMes = {};
   // Para la factura del entrenador: base por tipo de IVA, separando efectivo y banco.
   const factura = { efectivo: {}, banco: {} };
   // Base sobre la que se retiene IRPF: lo que va por banco desde el mes en que se aplica.
@@ -1269,7 +1270,7 @@ function pagoCoach(k, ledger, sessions, coaches, prefix, hoy, nowMin, dejar) {
     l.pago += pago;
     l.pagoIva += pagoIva;
     // Lo que el cliente pagó en efectivo se le paga al entrenador en efectivo.
-    if (fila.met === "efectivo") { efectivo[g] += pago; efectivoIva[g] += pagoIva; }
+    if (fila.met === "efectivo") { efectivo[g] += pago; efectivoIva[g] += pagoIva; efectivoPorMes[mesPago] = (efectivoPorMes[mesPago] || 0) + pagoIva; }
     aFactura(fila.met === "efectivo" ? "efectivo" : "banco", iva, pago, mesPago);
     detalle.push({ ...fila, atras: g === "atras" });
   }
@@ -1293,12 +1294,20 @@ function pagoCoach(k, ledger, sessions, coaches, prefix, hoy, nowMin, dejar) {
   // Efectivo: importe completo, sin factura ni IRPF. Banco: factura (base + IVA) menos la retención.
   const efectivoTotal = efectivoIva.mes + efectivoIva.atras;
   // Lo que un socio deja en el banco de Axis: se descuenta del total de su factura, con IVA,
-  // y el IVA y el IRPF se calculan sobre lo que queda. El efectivo no se toca nunca.
+  // y el IVA y el IRPF se calculan sobre lo que queda. Lo que deja en efectivo va aparte (clave con
+  // «efectivo:» delante) y se resta tal cual de su efectivo, mes a mes. Una parte nunca toca la otra.
   const pedido = cfg.dejaEnCaja ? Object.entries(dejar || {}).reduce((a, [c, v]) => c.startsWith(`${k}:${prefix}`) ? a + (+v || 0) : a, 0) : 0;
   const facturaEntera = (factura.banco[0.21] || 0) * 1.21 + (factura.banco[0] || 0);
   const deFactura = Math.min(pedido, facturaEntera);
   const queda = facturaEntera ? 1 - deFactura / facturaEntera : 1;
   for (const iva of Object.keys(factura.banco)) factura.banco[iva] *= queda;
+  let efectivoPedido = 0, efectivoDejado = 0;
+  if (cfg.dejaEnCaja) for (const [c, v] of Object.entries(dejar || {})) {
+    if (!c.startsWith(`efectivo:${k}:${prefix}`)) continue;
+    efectivoPedido += +v || 0;
+    efectivoDejado += Math.min(+v || 0, efectivoPorMes[c.split(":")[2]] || 0);
+  }
+  const efectivoPagar = efectivoTotal - efectivoDejado;
   const conIvaB = factura.banco[0.21] || 0, exentoB = factura.banco[0] || 0;
   const bancoFactura = conIvaB * 1.21 + exentoB;
   // La retención va sobre la base sin IVA; quien factura sin IVA (cfg.sinIva) la tiene sobre todo el importe.
@@ -1306,7 +1315,9 @@ function pagoCoach(k, ledger, sessions, coaches, prefix, hoy, nowMin, dejar) {
   const bancoNeto = bancoFactura - bancoIrpf;
   return {
     bancoFactura, bancoIrpf, bancoNeto,
-    aPagar: efectivoTotal + bancoNeto,
+    aPagar: efectivoPagar + bancoNeto,
+    efectivoPagar, efectivoDejado,
+    efectivoDejadoDeMas: efectivoPedido - efectivoDejado,
     dejado: deFactura,
     dejadoDeMas: pedido - deFactura,
     facturaEntera,
@@ -1329,8 +1340,8 @@ function pagoCoach(k, ledger, sessions, coaches, prefix, hoy, nowMin, dejar) {
     sinBono: sinBono.sort(porFecha)
   };
 }
-// Cuánto deja en el banco de Axis cada socio por mes, p. ej. { "marc:2026-12": 2000 }. Se guarda en
-// Supabase para que lo vean todos; solo un administrador puede cambiarlo.
+// Cuánto deja en Axis cada socio por mes: del banco { "marc:2026-12": 2000 } y del efectivo
+// { "efectivo:marc:2026-12": 300 }. Se guarda en Supabase para que lo vean todos; solo un administrador puede cambiarlo.
 function useDejarEnCaja() {
   const sb = window.__cajaSb;
   const [valores, setValores] = useState({});
@@ -1370,13 +1381,12 @@ function useDejarEnCaja() {
   };
   return { valores, leido, guardar };
 }
-function DejarEnCaja({ clave, valor, leido, guardar }) {
+function DejarEnCaja({ etiqueta, clave, valor, leido, guardar }) {
   const h = React.createElement;
   const [texto, setTexto] = useState("");
   const [aviso, setAviso] = useState("");
   useEffect(() => {
     setTexto(valor ? String(valor).replace(".", ",") : "");
-    setAviso("");
   }, [clave, valor]);
   const enviar = async (e) => {
     e.preventDefault();
@@ -1387,10 +1397,10 @@ function DejarEnCaja({ clave, valor, leido, guardar }) {
     setAviso(await guardar(clave, Math.round(importe * 100) / 100) || "Guardado ✓");
   };
   return h("form", { onSubmit: enviar, style: { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center", margin: "0 0 8px", fontSize: 13 } },
-    h("label", { style: { fontWeight: 700 } }, "🏦 Del banco, no se paga (€) ",
+    h("label", { style: { fontWeight: 700, display: "inline-flex", gap: 8, alignItems: "center" } }, h("span", { style: { width: 200 } }, etiqueta),
       h("input", { className: "axis-input", inputMode: "decimal", style: { width: 110 }, value: texto, placeholder: "0", disabled: !leido, onChange: (e) => setTexto(e.target.value) })),
     h("button", { type: "submit", className: "axis-btn ghost", disabled: !leido }, "Guardar"),
-    h("span", { style: { color: C_MUTED, fontSize: 12 } }, leido ? aviso : "Entra en la Caja con tu usuario para ver y cambiar esta cifra."));
+    h("span", { role: "status", style: { color: C_MUTED, fontSize: 12 } }, leido ? aviso : "Entra en la Caja con tu usuario para ver y cambiar esta cifra."));
 }
 function PagoCoach({ k, p, ledger, sessions, coaches, periodo, month, year, etiquetaPeriodo, hoy, nowMin }) {
   const eur2 = (v) => v.toLocaleString("es-ES", { style: "currency", currency: "EUR", minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -1425,13 +1435,15 @@ function PagoCoach({ k, p, ledger, sessions, coaches, periodo, month, year, etiq
       h("div", { style: { fontWeight: 700, marginBottom: 4, textTransform: "uppercase", letterSpacing: ".05em", fontSize: 11, color: C_MUTED } }, "Cómo se calcula el pago de ", p.short),
       h("ul", { style: { margin: 0, paddingLeft: 18, lineHeight: 1.5 } }, leyendaPago(PAGO_COACH[k]).map((t) => h("li", { key: t, style: { fontWeight: 600 } }, t)), LEYENDA_COMUN.filter((t) => !(PAGO_COACH[k].sinIva && t.startsWith("Valor de una sesión"))).map((t) => h("li", { key: t, style: { color: C_MUTED } }, t)))),
     h("div", { className: "axis-display", style: { fontSize: 34, fontWeight: 700, margin: "4px 0 4px" } }, eur2(r.aPagar)),
-    PAGO_COACH[k].dejaEnCaja && periodo === "mes" && h(DejarEnCaja, { clave: `${k}:${month}`, valor: caja.valores[`${k}:${month}`] || 0, leido: caja.leido, guardar: caja.guardar }),
+    PAGO_COACH[k].dejaEnCaja && periodo === "mes" && [["🏦 Del banco, no se paga (€)", `${k}:${month}`], ["💶 En efectivo, no se paga (€)", `efectivo:${k}:${month}`]].map(([etiqueta, clave]) => h(DejarEnCaja, { key: clave, etiqueta, clave, valor: caja.valores[clave] || 0, leido: caja.leido, guardar: caja.guardar })),
     r.dejado > 0 && h("p", { style: { margin: "0 0 8px", fontSize: 13 } }, "Por banco le tocaba una factura de ", h("b", null, eur2(r.facturaEntera)), " · se quedan en Axis ", h("b", null, eur2(r.dejado)), " · factura a hacer: ", h("b", null, eur2(r.bancoFactura))),
-    r.dejadoDeMas > 0.005 && h("p", { style: { margin: "0 0 8px", fontSize: 13, color: C_WARN } }, "La cifra supera lo que le toca por banco: solo se descuentan ", eur2(r.dejado), ". El efectivo no se toca."),
+    r.dejadoDeMas > 0.005 && h("p", { style: { margin: "0 0 8px", fontSize: 13, color: C_WARN } }, "La cifra del banco supera lo que le toca por banco: solo se descuentan ", eur2(r.dejado), "."),
+    r.efectivoDejado > 0 && h("p", { style: { margin: "0 0 8px", fontSize: 13 } }, "En efectivo le tocaban ", h("b", null, eur2(r.efectivoIva)), " · se quedan en Axis ", h("b", null, eur2(r.efectivoDejado)), " · a pagar en efectivo: ", h("b", null, eur2(r.efectivoPagar))),
+    r.efectivoDejadoDeMas > 0.005 && h("p", { style: { margin: "0 0 8px", fontSize: 13, color: C_WARN } }, "La cifra de efectivo supera lo que le toca en efectivo: solo se descuentan ", eur2(r.efectivoDejado), "."),
     r.total > 0 && h("div", { style: { display: "flex", gap: 18, flexWrap: "wrap", alignItems: "baseline", margin: "0 0 8px", padding: "8px 12px", background: C_SOFT, borderRadius: 10, fontSize: 13 } },
-      h("span", null, "💶 En efectivo: ", h("b", { style: { fontSize: 18 } }, eur2(r.efectivoIva))),
+      h("span", null, "💶 En efectivo: ", h("b", { style: { fontSize: 18 } }, eur2(r.efectivoPagar))),
       h("span", null, "🏦 Por banco: ", h("b", { style: { fontSize: 18 } }, eur2(r.bancoNeto))),
-      h("span", { style: { color: C_MUTED, fontSize: 12 } }, "Según cómo pagó el cliente cada sesión en AimHarder. El efectivo es el importe completo: sin factura ni IRPF.")),
+      h("span", { style: { color: C_MUTED, fontSize: 12 } }, "Según cómo pagó el cliente cada sesión en AimHarder. El efectivo va sin factura ni IRPF.")),
     r.bancoFactura >= 0.005 && (() => {
       const con = r.factura.banco[0.21] || 0, sin = r.factura.banco[0] || 0;
       return h("div", { style: { margin: "0 0 14px", fontSize: 12, color: C_MUTED } },
@@ -3321,7 +3333,8 @@ function GestionTab({ payments, sessions, coaches, nowMin }) {
     ...pagos.flatMap((x) => [
       `*${P(x.k).short}: ${eur2(x.r.aPagar)}*`,
       ...(x.r.dejado ? [`• Del banco no se paga (se queda en Axis): ${eur2(x.r.dejado)} de ${eur2(x.r.facturaEntera)}`] : []),
-      `• En efectivo (sin factura): ${eur2(x.r.efectivoIva)}`,
+      ...(x.r.efectivoDejado ? [`• En efectivo no se paga (se queda en Axis): ${eur2(x.r.efectivoDejado)} de ${eur2(x.r.efectivoIva)}`] : []),
+      `• En efectivo (sin factura): ${eur2(x.r.efectivoPagar)}`,
       `• Por banco: ${eur2(x.r.bancoNeto)}` + (x.r.bancoIrpf ? ` (factura ${eur2(x.r.bancoFactura)} − IRPF ${eur2(x.r.bancoIrpf)})` : ""),
       `• Sesiones de ${nombreMes} ya cobradas: ${eur2(x.r.totalMes)}${PAGO_COACH[x.k].sinIva ? "" : " (sin IVA)"}`,
       ...(x.r.totalAtras ? [`• De meses anteriores cobradas en ${nombreMes}: ${eur2(x.r.totalAtras)}${PAGO_COACH[x.k].sinIva ? "" : " (sin IVA)"}`] : []),
@@ -3329,8 +3342,8 @@ function GestionTab({ payments, sessions, coaches, nowMin }) {
       ""
     ]),
     `*Total a pagar: ${eur2(totalPagar)}*`,
-    `En efectivo: ${eur2(pagos.reduce((a, x) => a + x.r.efectivoIva, 0))} · Por banco: ${eur2(pagos.reduce((a, x) => a + x.r.bancoNeto, 0))}`,
-    "_El efectivo es el importe completo, sin factura ni IRPF. Una sesión se paga cuando el cliente la ha pagado y el entrenador la ha dado._"
+    `En efectivo: ${eur2(pagos.reduce((a, x) => a + x.r.efectivoPagar, 0))} · Por banco: ${eur2(pagos.reduce((a, x) => a + x.r.bancoNeto, 0))}`,
+    "_El efectivo va sin factura ni IRPF. Una sesión se paga cuando el cliente la ha pagado y el entrenador la ha dado._"
   ].join("\n");
 
   // ---------- 2) Deuda por cliente (pagos pendientes ya vencidos)
@@ -3451,12 +3464,12 @@ function GestionTab({ payments, sessions, coaches, nowMin }) {
     resumenSec,
 
     seccion(`Pagos a entrenadores · ${etiqueta}`, pagos.length > 0 && botonCopiar("pagos", textoPagos),
-      h("p", { style: nota }, "Se paga cada sesión el mes en que se cobra su bono. «En efectivo» es lo que sale de cobros en efectivo: se paga completo, sin factura ni IRPF. «Por banco» es el resto, con factura (IVA) y retención de IRPF si la tiene. Las dos primeras columnas van sin IVA, salvo en Erik, que no factura IVA y va por el importe completo. El detalle sesión a sesión está en «Por persona»."),
+      h("p", { style: nota }, "Se paga cada sesión el mes en que se cobra su bono. «En efectivo» es lo que sale de cobros en efectivo, sin factura ni IRPF. «Por banco» es el resto, con factura (IVA) y retención de IRPF si la tiene. Las dos primeras columnas van sin IVA, salvo en Erik, que no factura IVA y va por el importe completo. El detalle sesión a sesión está en «Por persona»."),
       pagos.length === 0 ? h("p", { style: { fontSize: 13, color: C_MUTED, margin: 0 } }, "Nada que pagar en ", etiqueta, ".") : h("table", { style: { borderCollapse: "collapse", width: "100%", minWidth: 900 } },
-        h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Entrenador"), h("th", { style: th }, `Sesiones de ${nombreMes}`), h("th", { style: th }, "De meses anteriores"), h("th", { style: th, title: "Parte del banco que se queda en Axis. Se descuenta antes de calcular factura e IRPF. Se cambia en Equipo → Por persona" }, "Del banco, no se paga"), h("th", { style: th, title: "Importe completo, sin factura ni IRPF" }, "En efectivo"), h("th", { style: th, title: "Total de la factura, con su IVA" }, "Factura banco"), h("th", { style: th }, "Retención IRPF"), h("th", { style: th, title: "Lo que se transfiere" }, "Por banco"), h("th", { style: th, title: "Efectivo + transferencia" }, "A pagar"), h("th", { style: th }, "Pendiente de cobro"), h("th", { style: th }, "Sin pago"))),
+        h("thead", null, h("tr", null, h("th", { style: { ...th, textAlign: "left" } }, "Entrenador"), h("th", { style: th }, `Sesiones de ${nombreMes}`), h("th", { style: th }, "De meses anteriores"), h("th", { style: th, title: "Parte del banco que se queda en Axis. Se descuenta antes de calcular factura e IRPF. Se cambia en Equipo → Por persona" }, "Del banco, no se paga"), h("th", { style: th, title: "Parte del efectivo que se queda en Axis. Se cambia en Equipo → Por persona" }, "En efectivo, no se paga"), h("th", { style: th, title: "Lo que se paga en efectivo, sin factura ni IRPF" }, "En efectivo"), h("th", { style: th, title: "Total de la factura, con su IVA" }, "Factura banco"), h("th", { style: th }, "Retención IRPF"), h("th", { style: th, title: "Lo que se transfiere" }, "Por banco"), h("th", { style: th, title: "Efectivo + transferencia" }, "A pagar"), h("th", { style: th }, "Pendiente de cobro"), h("th", { style: th }, "Sin pago"))),
         h("tbody", null,
-          pagos.map((x) => h("tr", { key: x.k }, h("td", { style: { ...tdL, fontWeight: 700 } }, h("span", { style: { display: "inline-flex", alignItems: "center", gap: 6 } }, h(Swatch, { color: P(x.k).color }), P(x.k).name)), h("td", { style: td }, eur2(x.r.totalMes)), h("td", { style: td }, x.r.totalAtras ? eur2(x.r.totalAtras) : "–"), h("td", { style: td }, x.r.dejado ? eur2(x.r.dejado) : "–"), h("td", { style: { ...td, fontWeight: 700, color: C_GOOD } }, x.r.efectivoIva ? eur2(x.r.efectivoIva) : "–"), h("td", { style: td }, x.r.bancoFactura ? eur2(x.r.bancoFactura) : "–"), h("td", { style: td }, x.r.bancoIrpf ? "−" + eur2(x.r.bancoIrpf) : "–"), h("td", { style: td }, x.r.bancoNeto ? eur2(x.r.bancoNeto) : "–"), h("td", { style: { ...td, fontWeight: 800 } }, eur2(x.r.aPagar)), h("td", { style: { ...td, color: C_MUTED } }, x.r.pendientes.length ? `${x.r.pendientes.length} · ${eur2(x.pend)}` : "–"), h("td", { style: { ...td, color: x.r.sinBono.length ? C_WARN : void 0, fontWeight: x.r.sinBono.length ? 700 : 400 } }, x.r.sinBono.length || "–"))),
-          h("tr", null, h("td", { style: { ...tdT, textAlign: "left" } }, "Total"), ...["totalMes", "totalAtras", "dejado", "efectivoIva", "bancoFactura", "bancoIrpf", "bancoNeto"].map((c) => h("td", { key: c, style: c === "efectivoIva" ? { ...tdT, color: C_GOOD } : tdT }, eur2(pagos.reduce((a, x) => a + x.r[c], 0)))), h("td", { style: tdT }, eur2(totalPagar)), h("td", { style: { ...tdT, color: C_MUTED } }, eur2(totalPend)), h("td", { style: tdT }, pagos.reduce((a, x) => a + x.r.sinBono.length, 0) || "–"))))),
+          pagos.map((x) => h("tr", { key: x.k }, h("td", { style: { ...tdL, fontWeight: 700 } }, h("span", { style: { display: "inline-flex", alignItems: "center", gap: 6 } }, h(Swatch, { color: P(x.k).color }), P(x.k).name)), h("td", { style: td }, eur2(x.r.totalMes)), h("td", { style: td }, x.r.totalAtras ? eur2(x.r.totalAtras) : "–"), h("td", { style: td }, x.r.dejado ? eur2(x.r.dejado) : "–"), h("td", { style: td }, x.r.efectivoDejado ? eur2(x.r.efectivoDejado) : "–"), h("td", { style: { ...td, fontWeight: 700, color: C_GOOD } }, x.r.efectivoPagar ? eur2(x.r.efectivoPagar) : "–"), h("td", { style: td }, x.r.bancoFactura ? eur2(x.r.bancoFactura) : "–"), h("td", { style: td }, x.r.bancoIrpf ? "−" + eur2(x.r.bancoIrpf) : "–"), h("td", { style: td }, x.r.bancoNeto ? eur2(x.r.bancoNeto) : "–"), h("td", { style: { ...td, fontWeight: 800 } }, eur2(x.r.aPagar)), h("td", { style: { ...td, color: C_MUTED } }, x.r.pendientes.length ? `${x.r.pendientes.length} · ${eur2(x.pend)}` : "–"), h("td", { style: { ...td, color: x.r.sinBono.length ? C_WARN : void 0, fontWeight: x.r.sinBono.length ? 700 : 400 } }, x.r.sinBono.length || "–"))),
+          h("tr", null, h("td", { style: { ...tdT, textAlign: "left" } }, "Total"), ...["totalMes", "totalAtras", "dejado", "efectivoDejado", "efectivoPagar", "bancoFactura", "bancoIrpf", "bancoNeto"].map((c) => h("td", { key: c, style: c === "efectivoPagar" ? { ...tdT, color: C_GOOD } : tdT }, eur2(pagos.reduce((a, x) => a + x.r[c], 0)))), h("td", { style: tdT }, eur2(totalPagar)), h("td", { style: { ...tdT, color: C_MUTED } }, eur2(totalPend)), h("td", { style: tdT }, pagos.reduce((a, x) => a + x.r.sinBono.length, 0) || "–"))))),
 
     seccion(`Clientes con pagos pendientes · ${eur2(totalDeuda)}`, deuda.length > 0 && botonCopiar("deuda", textoDeuda),
       h("p", { style: nota }, "Pagos que AimHarder tiene como pendientes y ya han vencido, de cualquier mes. En rojo, los de más de 30 días. Pulsa un cliente para ver sus pagos."),
